@@ -1,0 +1,154 @@
+# REWEIGHTED GaMD MM/GBSA — TRIAL CONFIG
+#
+# This workflow  runs two analyses for every TCR:
+#   1) full-chain TCR vs pMHC MMGBSA, then GaMD reweighting
+#   2) per-residue MMGBSA decomposition, printed only for the fixed interface,
+#      then GaMD reweighting of every residue contribution
+#
+# Edit ONLY file for each new trial. The scripts themselves should not need edits.
+
+trial:
+  id: "1"
+  name: "trial1"
+
+tcrs:
+  - "06"
+  - "07"
+  - "08"
+  - "09"
+  - "10"
+  - "11"
+  - "12"
+  - "13"
+  - "14"
+  - "15"
+  - "16"
+
+midway:
+  # configure these depending on account/allocations; time/mem can stay the same .
+  # should use the absolute path 
+ account: "<account name>"
+  partition: "<partition name>"
+  env_path: "/path/to/mmgbsa/env/"
+  time: "24:00:00"
+  mem: "32G"
+
+charmm:
+  files:
+    - "/path/to/MMGBSA_base_dir/param/par_all36m_prot.prm"
+    - "/path/to/MMGBSA_base_dir/param/toppar_water_ions_esmael.str"
+
+  gb_radii: "mbondi2"
+
+paths:
+  # New GaMD trial coordinates/logs go under trajectory_root.
+  trajectory_root: "/path/to/MMGBSA_base_dir/trials/trial1/input/"
+  topology_root: "/path/to/MMGBSA_base_dir/trials/trial1/amber_topologies/"
+
+  # {trajectory_root}, {topology_root}, {tcr}, {trial}
+
+
+  # Topology matching the ORIGINAL DCD atom count/order, including solvent/ions
+  # when the DCD contains them.
+#  solvated_prmtop: "{topology_root}/{tcr}/{tcr}_solvated.prmtop"
+
+  # TCR system definitions
+  #   complex  = chains A+B+C+D+E
+  #   receptor = TCR chains C+D
+  #   ligand   = pMHC chains A+B+E
+
+# filters through the log files for reweighting
+  gamd_log_glob: "{trajectory_root}/logs/{tcr}_1/*.log"
+
+  # Your existing inputs
+  psf: "{trajectory_root}/psfs/TCR_{tcr}_clean_autopsf.psf"
+  dcd: "{trajectory_root}/dcds/{tcr}_1_gamd-npt_200ns.dcd"
+
+  # NEW Amber output directory
+  solvated_prmtop: "{topology_root}/{tcr}_1/TCR_{tcr}_solvated.prmtop"
+  complex_prmtop: "{topology_root}/{tcr}_1/TCR_{tcr}_complex.prmtop"
+  receptor_prmtop: "{topology_root}/{tcr}_1/TCR_{tcr}_receptor_TCR_CD.prmtop"
+  ligand_prmtop: "{topology_root}/{tcr}_1/TCR_{tcr}_ligand_pMHC_ABE.prmtop"
+
+  # creates a new pdb to reference 
+  complex_reference_pdb: "{topology_root}/{tcr}_1/TCR_{tcr}_complex_reference.pdb"
+
+
+system:
+  segments:
+    mhc_alpha: "AP1"
+    mhc_beta: "BP1"
+    tcr_alpha: "CP1"
+    tcr_beta: "DP1"
+    peptide: "EP1"
+
+  receptor_segments:
+    - "CP1"
+    - "DP1"
+  ligand_segments:
+    - "AP1"
+    - "BP1"
+    - "EP1"
+
+trajectory:
+  # this must  match how the concatenated DCD was written.
+  timestep_fs: 2.0
+  dcd_frequency_steps: 25000
+  first_frame_step: 5000
+
+analysis:
+  # currently set to use 'stable region' based on RMSD, can change if want
+  start_ns: 50.0
+  stop_ns: 200.0
+
+  # MMGBSA snapshot spacing.
+  sample_every_ns: 1.0
+
+  # Interface  can use denser trajectory sampling than MMGBSA.
+  interface_frame_step: 1
+
+interface:
+  #   all six TCR-specific CDR loops
+  # + complete peptide
+  # + both residues of every TCR-pMHC heavy-atom contact within 4.5 A
+  #   in >=25% of analyzed interface-discovery frames.
+  cdr_ranges_csv: "cdr_ranges.csv"
+  contact_cutoff_A: 4.5
+  minimum_occupancy_fraction: 0.25
+  include_complete_peptide: true
+
+
+gamd:
+  temperature_K: 300.0
+  weight_source: "namd_logs"
+  match_by: "step"
+
+  log_step_mode: "reset_each_file"
+
+mmgbsa:
+   #two models, igb5 and igb8, mbondi changes depending on the model used
+  igb: 5
+  saltcon: 0.150
+
+  # Per-residue decomposition. idecomp=1 is per-residue decomposition.
+  idecomp: 1
+  dec_verbose: 0
+
+  # Do not add an entropy calculation in this workflow.
+  entropy: 0
+
+pbsa:
+  istrng: 0.150
+  #can update indi=dielectric to test sensitivity 
+  indi: 1.0
+  exdi: 80.0
+  radiopt: 0
+  inp: 2
+
+  idecomp: 1
+  dec_verbose: 0
+
+  entropy: 0
+
+  slurm_time: "24:00:00"
+  slurm_mem: "32G"

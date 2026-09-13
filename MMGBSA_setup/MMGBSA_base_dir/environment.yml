@@ -1,0 +1,11 @@
+name: gamd-mmgbsa
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - ambertools
+  - mdanalysis
+  - parmed
+  - numpy
+  - pandas
+  - pyyaml
