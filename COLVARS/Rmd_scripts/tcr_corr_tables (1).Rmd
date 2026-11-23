@@ -1,0 +1,801 @@
+---
+title: "TCR correlated contacts: hard-shared, soft-shared and distinct summed-correlation tables per correlation cutoff"
+output:
+  html_notebook:
+    toc: true
+    toc_float: true
+    df_print: paged
+---
+
+```{r knitr-setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = TRUE, message = TRUE)
+```
+
+# What this notebook does
+
+Correlation counterpart to `tcr_contact_tables.Rmd`. Reads
+`<tcr>_<trial>_allconnect.csv` files organised one folder per correlation
+cutoff:
+
+```
+correlations/
+  corr_50pct/   06_1_allconnect.csv ... 16_3_allconnect.csv
+  corr_60pct/   ...
+  corr_70pct/   ...
+  corr_80pct/   ...
+```
+
+**The folder is the threshold.** Each `corr_XXpct` folder already holds edges
+that cleared that cutoff upstream, so no threshold sweep happens inside one
+folder. Each folder yields three tables — hard-shared, soft-shared, distinct —
+for `3 * n_folders` files in total.
+
+Per folder:
+
+1. Parse every file, taking `iRes`/`jRes` (e.g. `Gln:34_AP1`) for resname,
+   resid and segment. **`i` and `j` are ignored as identifiers**: your data
+   contains rows where `i == j` for two different residues.
+2. Build an order-independent residue-pair key and collapse reversed or repeated
+   rows for one pair within one file using `duplicate_fun` (default `max`).
+3. Map each pair to one of the eight cross-segment **contact types** from
+   `corr_coef_count.Rmd`.
+4. **Minimum correlation filter** (`min_corr`): a pair *occurs in* a trial only
+   if its `Corr` reaches `min_corr` there.
+5. Count the trials each pair occurs in and classify, with `N` = trials for that
+   TCR in that folder:
+   * `hard`     — `k == N` (all trials)
+   * `soft`     — `k >= 2` (**includes every hard pair**)
+   * `distinct` — `k == 1` (exactly one trial)
+6. Average each pair's `Corr` over the trials it occurs in, then **sum those
+   per-pair averages** within each contact type. A cell is therefore total
+   correlation, not a pair count. Set `cell_value <- "count"` to go back to
+   counting pairs.
+
+Base R only.
+
+## Four things to be clear about before reading any output
+
+**Eight columns here, six in the contact tables.** Correlations carry
+`MHCα–Peptide` and `MHCβ–Peptide` as well, which the contact tables never had.
+Do not total the two sets of tables against each other.
+
+**`hard` is a subset of `soft`**, by your definitions (hard = exactly N, soft =
+≥ 2). Hard and distinct are disjoint. `soft = hard + soft_only` is asserted in
+section 8.
+
+**`min_corr` is probably inert, by construction.** If `corr_50pct` really does
+contain only edges at `Corr >= 0.50`, then any `min_corr` at or below 0.50
+removes nothing there, and any `min_corr` above it is effectively re-thresholding
+the folder — which is what the next folder up already does. Section 6 reports,
+per folder, exactly how many trial-level observations the filter removed, so you
+can see whether it is doing anything at all. **`min_corr` is set to a placeholder
+below; replace it with your number.**
+
+**Absence is not measured the same way as for contacts.** A contact absent from a
+trial had a measured occupancy below the filter. A correlation edge absent from
+`allconnect.csv` was never written, because it failed whatever cutoff built the
+file. The filter can only tighten a selection already made upstream; it cannot
+recover an edge that was never recorded.
+
+# 1. User settings
+
+```{r settings}
+## ---- paths ---------------------------------------------------------------
+# Root holding the corr_XXpct folders. Pointing this at a single corr_XXpct
+# folder also works: that folder is then the only group processed.
+input_root <- "correlations"
+output_dir <- "corr_tables_output"
+
+# Output filenames: <stem>_<category>_corr<XX>pct.csv
+output_stem <- "tcr_corr_sums"
+
+## ---- which folders and files count ---------------------------------------
+# Group 1 captures the cutoff percentage from the folder name.
+dir_pattern  <- "^corr(?:elation)?_([0-9]+)pct$"
+# <tcr>_<trial>_allconnect.csv, zero-padded TCR ids accepted (06_1_...).
+file_pattern <- "^([0-9]+)_([0-9]+)_allconnect\\.csv$"
+# Applied to the path relative to each folder: drops pre-combined / summary dirs.
+path_exclude <- "(?i)(combined|summary|table|_old|archive|separated)"
+
+## ---- CONTACT FILTER ------------------------------------------------------
+# PLACEHOLDER - replace with your number.
+# Correlation a pair must reach WITHIN A TRIAL to count as occurring there.
+# On the 0-1 scale of the Corr column, so 0.25 means a coefficient of 0.25.
+min_corr <- 0.25
+
+## ---- what goes in each cell ----------------------------------------------
+# "corr_sum" - sum, over the qualifying pairs in that contact type, of each
+#              pair's mean Corr across the trials it occurs in. DEFAULT.
+# "count"    - number of qualifying residue pairs, as in tcr_contact_tables.Rmd.
+cell_value   <- "corr_sum"
+round_digits <- 4
+
+## ---- analysis choices ----------------------------------------------------
+# Which EdgeType rows to keep: "all", or e.g. c("Interface", "Internal").
+# Both existing notebooks keep both; section 5 cross-tabs them so you can check.
+keep_edge_types <- c("Interface", "Internal")
+
+# Several rows for one residue pair inside ONE file collapse with this.
+duplicate_fun <- max          # max = strongest edge
+
+# TRUE drops same-segment pairs (TCRa-TCRa and so on). The eight contact types
+# are all cross-segment, so intra-segment pairs have nowhere to be counted.
+drop_intra_segment <- TRUE
+
+# Use ASCII contact-type labels (TCRa-Peptide) instead of the Unicode ones
+# (TCRalpha-Peptide with an en dash) used in corr_coef_count.Rmd.
+contact_type_ascii <- FALSE
+
+## ---- labelling -----------------------------------------------------------
+segment_labels <- c(AP1 = "MHC\u03b1", BP1 = "MHC\u03b2", CP1 = "TCR\u03b1",
+                    DP1 = "TCR\u03b2", EP1 = "Peptide")
+
+# Column order as in corr_coef_count.Rmd.
+contact_type_levels <- c("TCR\u03b1\u2013Peptide", "TCR\u03b2\u2013Peptide",
+                         "TCR\u03b1\u2013MHC\u03b1", "TCR\u03b2\u2013MHC\u03b1",
+                         "TCR\u03b1\u2013MHC\u03b2", "TCR\u03b2\u2013MHC\u03b2",
+                         "MHC\u03b1\u2013Peptide", "MHC\u03b2\u2013Peptide")
+
+contact_type_map <- c(
+  "AP1__CP1" = "TCR\u03b1\u2013MHC\u03b1",
+  "AP1__DP1" = "TCR\u03b2\u2013MHC\u03b1",
+  "AP1__EP1" = "MHC\u03b1\u2013Peptide",
+  "BP1__CP1" = "TCR\u03b1\u2013MHC\u03b2",
+  "BP1__DP1" = "TCR\u03b2\u2013MHC\u03b2",
+  "BP1__EP1" = "MHC\u03b2\u2013Peptide",
+  "CP1__EP1" = "TCR\u03b1\u2013Peptide",
+  "DP1__EP1" = "TCR\u03b2\u2013Peptide"
+)
+
+# In a non-UTF-8 locale, write.csv puts the literal text "<U+03B1>" into the
+# column header instead of the character, and fileEncoding does not fix it,
+# because the escaping happens before the connection is written. Fall back to
+# ASCII rather than emit corrupted headers. A Mac session is normally UTF-8, so
+# this does not fire there.
+if (!contact_type_ascii &&
+    !grepl("utf-?8", Sys.getlocale("LC_CTYPE"), ignore.case = TRUE)) {
+  warning("LC_CTYPE is '", Sys.getlocale("LC_CTYPE"), "', not UTF-8, so the ",
+          "Greek-letter column headers would be written as literal <U+03B1> ",
+          "text. Using ASCII contact-type labels instead. Knit in a UTF-8 ",
+          "locale for the labels used in corr_coef_count.Rmd.")
+  contact_type_ascii <- TRUE
+}
+
+if (contact_type_ascii) {
+  to_ascii <- function(x) {
+    x <- gsub("\u03b1", "a", x); x <- gsub("\u03b2", "b", x)
+    gsub("\u2013", "-", x)
+  }
+  contact_type_levels <- to_ascii(contact_type_levels)
+  contact_type_map[]  <- to_ascii(contact_type_map)
+  segment_labels[]    <- to_ascii(segment_labels)
+}
+
+# Adds a `group` column, matching tcr_contact_tables.Rmd. NULL to omit.
+groups <- list(
+  effective    = c(6L, 9L, 12L, 13L),   # **
+  intermediate = c(11L, 14L, 15L, 16L), # *
+  ineffective  = c(7L, 8L, 10L)         # (none)
+)
+
+## ---- diagnostics ---------------------------------------------------------
+write_master <- TRUE   # per-pair table every count derives from, for auditing
+
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+contact_type_levels
+```
+
+# 2. Parsing helpers
+
+```{r helpers}
+# "Gln:34_AP1" -> resname Gln, resid 34, segment AP1
+RES_RE <- "^[[:space:]]*([A-Za-z]+)[:_]([-0-9]+)_([A-Za-z0-9]+)[[:space:]]*$"
+
+clean_names <- function(x) {
+  x <- sub("^X\\.U\\.FEFF\\.", "", x)      # BOM mangled by read.csv
+  x <- gsub("\uFEFF", "", x)
+  trimws(x)
+}
+
+col_of <- function(d, want) {
+  hit <- which(tolower(names(d)) == tolower(want))
+  if (!length(hit)) NULL else names(d)[hit[1]]
+}
+
+read_allconnect <- function(path, tcr, trial) {
+  d <- utils::read.csv(path, check.names = TRUE)
+  names(d) <- clean_names(names(d))
+
+  c_i <- col_of(d, "iRes"); c_j <- col_of(d, "jRes"); c_c <- col_of(d, "Corr")
+  c_e <- col_of(d, "EdgeType")
+  if (is.null(c_i) || is.null(c_j) || is.null(c_c))
+    stop("Missing iRes/jRes/Corr in ", path, " - got: ",
+         paste(names(d), collapse = ", "))
+
+  data.frame(
+    tcr   = tcr,
+    trial = trial,
+    iRes  = trimws(as.character(d[[c_i]])),
+    jRes  = trimws(as.character(d[[c_j]])),
+    corr  = suppressWarnings(as.numeric(d[[c_c]])),
+    edge  = if (is.null(c_e)) NA_character_ else trimws(as.character(d[[c_e]])),
+    src   = basename(path),
+    stringsAsFactors = FALSE
+  )
+}
+
+# Canonical orientation by segment then resid, so i-j and j-i collapse.
+canonicalise <- function(d) {
+  d$resname_i <- sub(RES_RE, "\\1", d$iRes)
+  d$resid_i   <- as.integer(sub(RES_RE, "\\2", d$iRes))
+  d$seg_i     <- sub(RES_RE, "\\3", d$iRes)
+  d$resname_j <- sub(RES_RE, "\\1", d$jRes)
+  d$resid_j   <- as.integer(sub(RES_RE, "\\2", d$jRes))
+  d$seg_j     <- sub(RES_RE, "\\3", d$jRes)
+
+  swap <- (d$seg_i > d$seg_j) | (d$seg_i == d$seg_j & d$resid_i > d$resid_j)
+  pick <- function(a, b) ifelse(swap, b, a)
+
+  d$seg_a     <- pick(d$seg_i, d$seg_j)
+  d$resid_a   <- as.integer(pick(d$resid_i, d$resid_j))
+  d$resname_a <- pick(d$resname_i, d$resname_j)
+  d$seg_b     <- pick(d$seg_j, d$seg_i)
+  d$resid_b   <- as.integer(pick(d$resid_j, d$resid_i))
+  d$resname_b <- pick(d$resname_j, d$resname_i)
+
+  d$pair_id      <- paste0(d$seg_a, d$resid_a, "-", d$seg_b, d$resid_b)
+  d$segment_pair <- paste0(d$seg_a, "__", d$seg_b)
+  d$contact_type <- unname(contact_type_map[d$segment_pair])
+  d
+}
+
+collapse_pairs <- function(d, fun = max) {
+  k <- paste(d$tcr, d$trial, d$pair_id, sep = "\r")
+  n_dup <- sum(duplicated(k))
+  if (n_dup) {
+    agg <- tapply(d$corr, k, fun)
+    d <- d[!duplicated(k), ]
+    d$corr <- as.numeric(agg[paste(d$tcr, d$trial, d$pair_id, sep = "\r")])
+  }
+  attr(d, "n_dup") <- n_dup
+  d
+}
+```
+
+# 3. Discover the cutoff folders
+
+```{r discover-dirs}
+stopifnot(dir.exists(input_root))
+
+subdirs <- list.dirs(input_root, recursive = FALSE, full.names = FALSE)
+hits    <- subdirs[grepl(dir_pattern, subdirs)]
+
+if (length(hits)) {
+  groups_tbl <- data.frame(
+    dir    = file.path(input_root, hits),
+    label  = hits,
+    cutoff = as.integer(sub(dir_pattern, "\\1", hits)),
+    stringsAsFactors = FALSE
+  )
+} else if (grepl(dir_pattern, basename(input_root))) {
+  # input_root is itself one corr_XXpct folder
+  groups_tbl <- data.frame(
+    dir    = input_root,
+    label  = basename(input_root),
+    cutoff = as.integer(sub(dir_pattern, "\\1", basename(input_root))),
+    stringsAsFactors = FALSE
+  )
+} else {
+  stop("No corr_XXpct folders found under ", input_root,
+       ", and the root itself is not one. Check input_root / dir_pattern.")
+}
+
+groups_tbl <- groups_tbl[order(groups_tbl$cutoff), ]
+rownames(groups_tbl) <- NULL
+groups_tbl
+```
+
+```{r discover-files}
+find_files <- function(dir) {
+  rel <- list.files(dir, pattern = "allconnect\\.csv$", recursive = TRUE)
+  if (!length(rel)) return(NULL)
+  keep <- !grepl(path_exclude, rel, perl = TRUE) & grepl(file_pattern, basename(rel))
+  if (!any(keep)) return(NULL)
+  mm <- regmatches(basename(rel[keep]), regexec(file_pattern, basename(rel[keep])))
+  data.frame(
+    path  = file.path(dir, rel[keep]),
+    rel   = rel[keep],
+    tcr   = as.integer(vapply(mm, `[`, character(1L), 2L)),
+    trial = as.integer(vapply(mm, `[`, character(1L), 3L)),
+    stringsAsFactors = FALSE
+  )
+}
+
+file_list <- stats::setNames(lapply(groups_tbl$dir, find_files), groups_tbl$label)
+empty <- names(file_list)[vapply(file_list, is.null, logical(1L))]
+if (length(empty)) {
+  warning("No matching files in folder(s): ", paste(empty, collapse = ", "))
+  file_list  <- file_list[!names(file_list) %in% empty]
+  groups_tbl <- groups_tbl[!groups_tbl$label %in% empty, ]
+}
+stopifnot(length(file_list) > 0)
+
+inventory <- do.call(rbind, lapply(names(file_list), function(nm) {
+  f <- file_list[[nm]]
+  data.frame(folder = nm, n_files = nrow(f),
+             n_tcr = length(unique(f$tcr)),
+             n_trials = length(unique(f$trial)),
+             trials = paste(sort(unique(f$trial)), collapse = "|"),
+             stringsAsFactors = FALSE)
+}))
+inventory
+```
+
+```{r duplicate-slots}
+for (nm in names(file_list)) {
+  f   <- file_list[[nm]]
+  dup <- duplicated(f[, c("tcr", "trial")])
+  if (any(dup)) {
+    warning(nm, ": duplicate (tcr, trial); keeping the first of each:\n",
+            paste(f$rel[dup], collapse = "\n"))
+    file_list[[nm]] <- f[!dup, , drop = FALSE]
+  }
+}
+table(TCR = file_list[[1]]$tcr, trial = file_list[[1]]$trial)
+```
+
+# 4. Load and parse
+
+```{r load}
+load_folder <- function(f) {
+  raw <- do.call(rbind, Map(read_allconnect, f$path, f$tcr, f$trial))
+  rownames(raw) <- NULL
+
+  ok <- grepl(RES_RE, raw$iRes) & grepl(RES_RE, raw$jRes) & !is.na(raw$corr)
+  n_bad <- sum(!ok)
+  if (n_bad)
+    warning(n_bad, " row(s) dropped: unparsable residue label or non-numeric Corr, ",
+            "e.g. ", paste(utils::head(raw$iRes[!ok], 2L), collapse = " / "))
+  d <- canonicalise(raw[ok, , drop = FALSE])
+  attr(d, "n_bad") <- n_bad
+  d
+}
+
+parsed <- lapply(file_list, load_folder)
+cat(sprintf("%-12s %8s %8s\n", "folder", "rows", "dropped"))
+for (nm in names(parsed))
+  cat(sprintf("%-12s %8d %8d\n", nm, nrow(parsed[[nm]]), attr(parsed[[nm]], "n_bad")))
+```
+
+# 5. Diagnostics — read these before the counts
+
+```{r diag-cutoff}
+# Does each folder actually hold what its name claims? If corr_50pct contains
+# edges below 0.50, the folder name does not mean the cutoff and the whole
+# "folder is the threshold" design is wrong.
+corr_range <- do.call(rbind, lapply(names(parsed), function(nm) {
+  d  <- parsed[[nm]]
+  ct <- groups_tbl$cutoff[groups_tbl$label == nm] / 100
+  data.frame(folder = nm, nominal_cutoff = ct,
+             min_corr_seen = round(min(d$corr), 4),
+             max_corr_seen = round(max(d$corr), 4),
+             n_below_cutoff = sum(d$corr < ct - 1e-9),
+             n_negative = sum(d$corr < 0),
+             stringsAsFactors = FALSE)
+}))
+corr_range
+
+if (any(corr_range$max_corr_seen > 1))
+  warning("Corr values above 1 found: the column is not on a 0-1 scale, so ",
+          "min_corr and the folder cutoffs are being compared against the ",
+          "wrong scale.")
+if (any(corr_range$n_negative > 0))
+  warning("Negative Corr values found, which you said should not occur. They ",
+          "will fail the min_corr filter as written. Decide whether you want ",
+          "abs(Corr) before trusting these counts.")
+bad_dir <- corr_range$folder[corr_range$n_below_cutoff > 0]
+if (length(bad_dir))
+  warning("Folder(s) containing edges BELOW their nominal cutoff: ",
+          paste(bad_dir, collapse = ", "),
+          ". The folder name may not mean what this notebook assumes.")
+```
+
+```{r diag-edgetype}
+# In the sample data, rows labelled "Internal" are still cross-segment, so the
+# column does not mean "same segment vs different segment". Decide
+# keep_edge_types from this.
+d1 <- parsed[[1]]
+if (!all(is.na(d1$edge))) {
+  print(table(segment_pair = d1$segment_pair, EdgeType = d1$edge))
+} else "no EdgeType column"
+```
+
+```{r diag-segments}
+# Segments present and the resid range each covers.
+long <- rbind(
+  data.frame(seg = d1$seg_a, resid = d1$resid_a),
+  data.frame(seg = d1$seg_b, resid = d1$resid_b)
+)
+do.call(rbind, lapply(split(long, long$seg), function(x) data.frame(
+  segment = x$seg[1], label = unname(segment_labels[x$seg[1]]),
+  n_rows = nrow(x), min_resid = min(x$resid), max_resid = max(x$resid)
+)))
+```
+
+```{r diag-resname}
+# Same segment+resid must always carry the same resname. A mismatch means the
+# numbering is not aligned across trials, which invalidates every pair key.
+site <- rbind(
+  data.frame(site = paste0(d1$seg_a, d1$resid_a), resname = d1$resname_a),
+  data.frame(site = paste0(d1$seg_b, d1$resid_b), resname = d1$resname_b)
+)
+nres <- tapply(site$resname, site$site, function(x) length(unique(x)))
+if (any(nres > 1L)) {
+  resname_conflicts <- names(nres)[nres > 1L]
+  warning(length(resname_conflicts), " site(s) carry more than one resname. ",
+          "Numbering is NOT aligned across trials; fix before interpreting. ",
+          "See `resname_conflicts`.")
+} else {
+  cat("PASS: resname consistent at every segment+resid site in", names(parsed)[1], "\n")
+}
+```
+
+# 6. Row filters, duplicate collapsing, and the min_corr filter
+
+```{r filters}
+filter_rows <- function(d, nm) {
+  n0 <- nrow(d)
+  if (!identical(keep_edge_types, "all")) d <- d[d$edge %in% keep_edge_types, ]
+  n1 <- nrow(d)
+  if (drop_intra_segment) d <- d[d$seg_a != d$seg_b, ]
+  n2 <- nrow(d)
+  # Anything with no contact type has nowhere to be counted.
+  d <- d[!is.na(d$contact_type), ]
+  n3 <- nrow(d)
+  d <- collapse_pairs(d, duplicate_fun)
+  list(d = d, stats = data.frame(
+    folder = nm, rows = n0, after_edgetype = n1, after_intra = n2,
+    after_type_map = n3, duplicates_collapsed = attr(d, "n_dup"),
+    final_rows = nrow(d), stringsAsFactors = FALSE))
+}
+
+filtered <- lapply(names(parsed), function(nm) filter_rows(parsed[[nm]], nm))
+names(filtered) <- names(parsed)
+row_stats <- do.call(rbind, lapply(filtered, `[[`, "stats"))
+rownames(row_stats) <- NULL
+row_stats
+```
+
+```{r min-corr-effect}
+# Is min_corr doing anything? If a folder's upstream cutoff is already at or
+# above min_corr, the answer is no, and the categories below are decided purely
+# by which trials wrote the edge at all.
+min_corr_effect <- do.call(rbind, lapply(names(filtered), function(nm) {
+  d  <- filtered[[nm]]$d
+  ct <- groups_tbl$cutoff[groups_tbl$label == nm] / 100
+  data.frame(folder = nm, nominal_cutoff = ct, min_corr = min_corr,
+             observations = nrow(d),
+             removed_by_min_corr = sum(d$corr < min_corr),
+             inert = ct >= min_corr,
+             stringsAsFactors = FALSE)
+}))
+min_corr_effect
+
+if (all(min_corr_effect$removed_by_min_corr == 0L))
+  warning("min_corr = ", min_corr, " removed nothing in any folder. Every ",
+          "category below is decided solely by which trials recorded the edge. ",
+          "That may be exactly what you want, but it is not a correlation ",
+          "strength criterion.")
+```
+
+# 7. Per-TCR trial accounting
+
+```{r master}
+build_master <- function(d, folder) {
+  all_trials <- sort(unique(d$trial))
+  do.call(rbind, lapply(split(d, d$tcr), function(x) {
+    n_total <- length(unique(x$trial))
+    raw_n   <- tapply(x$trial, x$pair_id, function(v) length(unique(v)))
+
+    f <- x[x$corr >= min_corr, , drop = FALSE]
+    if (!nrow(f)) return(NULL)
+
+    meta <- f[!duplicated(f$pair_id),
+              c("pair_id", "contact_type", "segment_pair",
+                "seg_a", "resid_a", "resname_a", "seg_b", "resid_b", "resname_b")]
+    rownames(meta) <- NULL
+
+    cm <- matrix(NA_real_, nrow(meta), length(all_trials),
+                 dimnames = list(NULL, paste0("corr_trial", all_trials)))
+    cm[cbind(match(f$pair_id, meta$pair_id), match(f$trial, all_trials))] <- f$corr
+
+    present <- !is.na(cm)
+    k       <- as.integer(rowSums(present))
+
+    meta$folder         <- folder
+    meta$tcr            <- x$tcr[1]
+    meta$n_trials_total <- n_total
+    meta$n_trials_raw   <- as.integer(raw_n[meta$pair_id])
+    meta$n_trials       <- k
+    meta$trials <- vapply(seq_len(nrow(meta)), function(i)
+      paste(all_trials[present[i, ]], collapse = "|"), character(1L))
+
+    # Mean over the trials where the pair occurs, matching the contact notebook.
+    meta$corr_mean <- rowSums(cm, na.rm = TRUE) / k
+    meta$corr_sd   <- apply(cm, 1L, function(v) {
+      v <- v[!is.na(v)]; if (length(v) > 1L) stats::sd(v) else NA_real_
+    })
+    meta$corr_min <- apply(cm, 1L, min, na.rm = TRUE)
+    meta$corr_max <- apply(cm, 1L, max, na.rm = TRUE)
+
+    meta$is_hard     <- k == n_total
+    meta$is_soft     <- k >= 2L
+    meta$is_distinct <- k == 1L
+    meta$category_exclusive <- ifelse(meta$is_hard, "hard",
+                               ifelse(meta$is_distinct, "distinct", "soft_only"))
+
+    cbind(meta, as.data.frame(cm, stringsAsFactors = FALSE))
+  }))
+}
+
+master <- do.call(rbind, lapply(names(filtered), function(nm)
+  build_master(filtered[[nm]]$d, nm)))
+rownames(master) <- NULL
+
+if (!is.null(groups)) {
+  group_of <- unlist(lapply(names(groups), function(g)
+    stats::setNames(rep(g, length(groups[[g]])), as.character(groups[[g]]))))
+  master$group <- unname(group_of[as.character(master$tcr)])
+  miss <- sort(unique(master$tcr[is.na(master$group)]))
+  if (length(miss))
+    warning("TCR(s) with no group assignment: ", paste(miss, collapse = ", "))
+} else {
+  master$group <- NA_character_
+}
+
+master$contact_type <- factor(master$contact_type, levels = contact_type_levels)
+master$folder <- factor(master$folder, levels = groups_tbl$label)
+master <- master[order(master$folder, master$tcr, master$contact_type,
+                       master$resid_a, master$resid_b), ]
+rownames(master) <- NULL
+
+cat(sprintf("%d (folder, TCR, residue pair) rows after the min_corr filter\n",
+            nrow(master)))
+utils::head(master[, c("folder", "tcr", "contact_type", "pair_id", "n_trials_raw",
+                       "n_trials", "trials", "corr_mean", "category_exclusive")], 10)
+```
+
+```{r trial-balance}
+# `hard` means "all trials of this TCR in this folder", so an unequal trial
+# count makes hard counts incomparable across TCRs.
+bal <- do.call(rbind, lapply(split(master, master$folder), function(x)
+  data.frame(folder = x$folder[1],
+             trial_counts = paste(sort(unique(x$n_trials_total)), collapse = ","),
+             stringsAsFactors = FALSE)))
+rownames(bal) <- NULL
+bal
+
+for (nm in levels(master$folder)) {
+  x <- master[master$folder == nm, ]
+  nt <- tapply(x$n_trials_total, x$tcr, function(v) v[1])
+  if (length(unique(nt)) > 1L)
+    warning(nm, ": UNEQUAL TRIAL COUNTS across TCRs (",
+            paste(sprintf("%s=%d", names(nt), nt), collapse = ", "),
+            "). Hard counts are not comparable until this is resolved.")
+  if (any(nt == 2L))
+    warning(nm, ": TCR(s) with N = 2, where hard and soft are the same set: ",
+            paste(names(nt)[nt == 2L], collapse = ", "))
+}
+```
+
+```{r filter-effect}
+reclassified <- master[master$n_trials_raw > master$n_trials, ]
+cat(sprintf("%d of %d pairs lost at least one trial to min_corr = %g\n",
+            nrow(reclassified), nrow(master), min_corr))
+if (nrow(reclassified))
+  utils::head(reclassified[, c("folder", "tcr", "contact_type", "pair_id",
+                               "n_trials_raw", "n_trials", "corr_mean",
+                               "category_exclusive")], 10)
+```
+
+# 8. Category composition
+
+```{r category-counts}
+cat_counts <- do.call(rbind, lapply(split(master, list(master$folder, master$tcr),
+                                         drop = TRUE), function(x)
+  data.frame(folder = as.character(x$folder[1]), tcr = x$tcr[1],
+             group = x$group[1], n_trials = x$n_trials_total[1],
+             n_pairs = nrow(x), hard = sum(x$is_hard), soft = sum(x$is_soft),
+             distinct = sum(x$is_distinct),
+             soft_only = sum(x$category_exclusive == "soft_only"),
+             stringsAsFactors = FALSE)))
+rownames(cat_counts) <- NULL
+cat_counts <- cat_counts[order(match(cat_counts$folder, groups_tbl$label),
+                               cat_counts$tcr), ]
+utils::head(cat_counts, 12)
+
+stopifnot(all(cat_counts$hard + cat_counts$soft_only + cat_counts$distinct ==
+              cat_counts$n_pairs))
+stopifnot(all(cat_counts$soft == cat_counts$hard + cat_counts$soft_only))
+cat("\nPartition checks pass (hard + soft_only + distinct = total; ",
+    "soft = hard + soft_only).\n", sep = "")
+```
+
+# 9. Summed-correlation tables
+
+One row per TCR, one column per contact type. Each qualifying residue pair
+contributes **its mean `Corr` across the trials it occurs in**, and the cell is
+the sum of those per-pair means. `total` is the row sum across contact types.
+Three tables per cutoff folder.
+
+A cell is therefore driven by two things at once: how many pairs qualify, and
+how strong each one is. A TCR with many weak correlations and one with few
+strong ones can land on the same number, so read these beside the pair counts in
+`tables_long.csv` rather than on their own.
+
+```{r summed-tables}
+categories <- c(hard = "is_hard", soft = "is_soft", distinct = "is_distinct")
+tcr_ids    <- sort(unique(master$tcr))
+
+stopifnot(cell_value %in% c("corr_sum", "count"))
+
+# cell_value = "corr_sum": sum of per-pair mean Corr.
+# cell_value = "count":    number of qualifying residue pairs.
+build_table <- function(sub, measure = cell_value) {
+  m <- matrix(0, length(tcr_ids), length(contact_type_levels),
+              dimnames = list(as.character(tcr_ids), contact_type_levels))
+  if (nrow(sub)) {
+    key <- paste(sub$tcr, as.character(sub$contact_type), sep = "\r")
+    agg <- tapply(sub$corr_mean, key, if (measure == "count") length else sum)
+    idx <- do.call(rbind, strsplit(names(agg), "\r", fixed = TRUE))
+    m[cbind(match(idx[, 1], rownames(m)), match(idx[, 2], colnames(m)))] <-
+      as.numeric(agg)
+  }
+  # Round the cells FIRST, then total them, so `total` is exactly the sum of the
+  # published columns. Totalling before rounding leaves the written total off by
+  # up to half a unit in the last place against anything added by hand.
+  if (measure == "count") {
+    storage.mode(m) <- "integer"
+    tot <- as.integer(rowSums(m))
+  } else {
+    m   <- round(m, round_digits)
+    tot <- round(rowSums(m), round_digits)
+  }
+
+  tb <- data.frame(tcr = tcr_ids, stringsAsFactors = FALSE)
+  if (!is.null(groups)) tb$group <- unname(group_of[as.character(tcr_ids)])
+  for (ct in contact_type_levels) tb[[ct]] <- m[, ct]
+  tb$total <- tot
+  tb
+}
+
+results   <- list()   # the written tables, cells = cell_value
+counts    <- list()   # the matching pair counts, for the checks below
+written   <- character(0)
+long_rows <- list()
+
+for (i in seq_len(nrow(groups_tbl))) {
+  nm <- groups_tbl$label[i]
+  ct <- groups_tbl$cutoff[i]
+  in_folder <- master[master$folder == nm, , drop = FALSE]
+
+  for (cn in names(categories)) {
+    sub <- in_folder[in_folder[[categories[[cn]]]], , drop = FALSE]
+    tb  <- build_table(sub)
+
+    fn <- file.path(output_dir, sprintf("%s_%s_corr%dpct.csv",
+                                        output_stem, cn, ct))
+    utils::write.csv(tb, fn, row.names = FALSE)
+    written <- c(written, basename(fn))
+    results[[paste(nm, cn, sep = "/")]] <- tb
+    counts[[paste(nm, cn, sep = "/")]]  <- build_table(sub, "count")
+
+    if (sum(tb$total) == 0)
+      warning(sprintf("%s is all zeros: no %s pair in %s.", basename(fn), cn, nm))
+
+    # Long form carries BOTH measures, so a sum can always be read against the
+    # number of pairs that produced it.
+    if (nrow(sub)) {
+      lr <- do.call(rbind, lapply(
+        split(sub, list(sub$tcr, sub$contact_type), drop = TRUE), function(x)
+        data.frame(folder = nm, cutoff = ct, category = cn,
+                   tcr = x$tcr[1], group = x$group[1],
+                   contact_type = as.character(x$contact_type[1]),
+                   n_pairs = nrow(x),
+                   corr_sum = round(sum(x$corr_mean), round_digits),
+                   corr_mean_of_pairs = round(mean(x$corr_mean), round_digits),
+                   stringsAsFactors = FALSE)))
+      long_rows[[length(long_rows) + 1L]] <- lr
+    }
+  }
+}
+
+tables_long <- do.call(rbind, long_rows)
+rownames(tables_long) <- NULL
+tables_long <- tables_long[order(match(tables_long$folder, groups_tbl$label),
+                                 tables_long$category, tables_long$tcr,
+                                 match(tables_long$contact_type, contact_type_levels)), ]
+cat(sprintf("%d tables written (%d folders x 3 categories), cells = %s\n",
+            length(written), nrow(groups_tbl), cell_value))
+```
+
+```{r preview}
+for (nm in groups_tbl$label) for (cn in names(categories)) {
+  cat(sprintf("\n--- %s, %s ---\n", nm, cn))
+  print(results[[paste(nm, cn, sep = "/")]], row.names = FALSE)
+}
+```
+
+```{r checks}
+num_cols <- c(contact_type_levels, "total")
+any_negative <- any(master$corr_mean < 0)
+
+for (nm in groups_tbl$label) {
+  h <- results[[paste(nm, "hard", sep = "/")]]
+  s <- results[[paste(nm, "soft", sep = "/")]]
+  # hard is a subset of soft, so its sum cannot exceed soft's - but only while
+  # every contribution is non-negative. With anticorrelations present, a subset
+  # can out-sum its superset and this is no longer a valid check.
+  if (!any_negative)
+    stopifnot(all(as.matrix(h[num_cols]) <= as.matrix(s[num_cols]) + 1e-9))
+  # Pair counts partition regardless of sign.
+  cs <- counts[[paste(nm, "soft", sep = "/")]]
+  cd <- counts[[paste(nm, "distinct", sep = "/")]]
+  stopifnot(sum(cs$total) + sum(cd$total) == sum(master$folder == nm))
+}
+if (any_negative) {
+  warning("Negative corr_mean values present, so the hard <= soft cellwise ",
+          "check was skipped: with anticorrelations a sum over fewer pairs can ",
+          "exceed a sum over more.")
+} else {
+  cat("Cellwise hard <= soft holds in every folder.\n")
+}
+cat("soft + distinct = all pairs, in every folder.\n")
+
+# A stricter folder should be a subset of a looser one, so the PAIR COUNTS must
+# not rise with the cutoff; if they do, the folders were not produced by
+# thresholding the same quantity. Summed correlation is reported but not
+# asserted: a pair's mean can rise in a stricter folder, because a trial whose
+# edge fell below that cutoff was never written and so no longer pulls the mean
+# down.
+for (cn in names(categories)) {
+  s_tot <- vapply(groups_tbl$label, function(nm)
+    sum(results[[paste(nm, cn, sep = "/")]]$total), numeric(1L))
+  n_tot <- vapply(groups_tbl$label, function(nm)
+    sum(counts[[paste(nm, cn, sep = "/")]]$total), numeric(1L))
+  cat(sprintf("%-9s corr_sum: %s\n", cn,
+              paste(sprintf("%s=%.1f", groups_tbl$label, s_tot), collapse = "  ")))
+  cat(sprintf("%-9s pairs:    %s\n", cn,
+              paste(sprintf("%s=%g", groups_tbl$label, n_tot), collapse = "  ")))
+  if (any(diff(n_tot) > 0))
+    warning(cn, ": PAIR COUNTS rise with the cutoff between ",
+            paste(groups_tbl$label[which(diff(n_tot) > 0) + 0:1], collapse = " and "),
+            ". A stricter folder should be a subset of a looser one; if it is ",
+            "not, the folders were not generated by thresholding the same ",
+            "quantity.")
+}
+```
+
+# 10. Write diagnostics
+
+```{r write}
+if (write_master) {
+  m_out <- master
+  num   <- grep("^corr_", names(m_out), value = TRUE)
+  m_out[num] <- lapply(m_out[num], round, 4)
+  utils::write.csv(m_out, file.path(output_dir, "corr_pairs_master.csv"),
+                   row.names = FALSE)
+}
+utils::write.csv(tables_long,     file.path(output_dir, "tables_long.csv"), row.names = FALSE)
+utils::write.csv(cat_counts,      file.path(output_dir, "category_counts.csv"), row.names = FALSE)
+utils::write.csv(row_stats,       file.path(output_dir, "row_filter_stats.csv"), row.names = FALSE)
+utils::write.csv(corr_range,      file.path(output_dir, "cutoff_check.csv"), row.names = FALSE)
+utils::write.csv(min_corr_effect, file.path(output_dir, "min_corr_effect.csv"), row.names = FALSE)
+
+cat("Count tables:\n"); print(written)
+cat("\nAll files in", output_dir, ":\n"); print(list.files(output_dir))
+```
+
+```{r session}
+sessionInfo()
+```

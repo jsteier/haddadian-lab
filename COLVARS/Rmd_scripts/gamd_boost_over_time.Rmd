@@ -1,0 +1,699 @@
+---
+title: "GaMD Boost Potential by Efficacy"
+output: html_notebook
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+library(dplyr)
+library(grid)
+
+# ============================================================
+# USER SETTINGS
+# ============================================================
+
+# Directory containing:
+#
+# stats_prod/
+# ├── TCR_06_1/dV.dat
+# ├── TCR_07_1/dV.dat
+# ├── ...
+# ├── TCR_16_1/dV.dat
+#
+BASE_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/convergence/trial3_prod_stats/"
+
+# ------------------------------------------------------------
+# TRIAL TO PLOT
+#
+# Change to 1, 2, or 3
+# ------------------------------------------------------------
+
+TRIAL <- 3
+
+# TCRs
+TCRS <- sprintf("%02d", 6:16)
+
+# ------------------------------------------------------------
+# SIMULATION SETTINGS
+# ------------------------------------------------------------
+
+# MD timestep
+TIMESTEP_FS <- 2
+
+# Production trajectory length
+TRAJECTORY_NS <- 200
+
+# ------------------------------------------------------------
+# SMOOTHING
+#
+# dV was collected every 2500 MD steps.
+#
+# At 2 fs:
+# 1 point = 0.005 ns
+#
+# 100 points = 0.5 ns
+# 200 points = 1 ns
+# 500 points = 2.5 ns
+# ------------------------------------------------------------
+
+SMOOTH_WINDOW <- 200
+
+# Show faint raw trajectories underneath?
+SHOW_RAW_LINES <- FALSE
+
+# ------------------------------------------------------------
+# OUTPUT
+# ------------------------------------------------------------
+
+OUTPUT_DIR <- file.path(
+  BASE_DIR,
+  "efficacy_boost_plots"
+)
+
+dir.create(
+  OUTPUT_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+SAVE_PLOT <- TRUE
+
+FIG_WIDTH <- 16
+FIG_HEIGHT <- 8
+FIG_DPI <- 300
+```
+
+## Efficacy definitions
+
+```{r efficacy}
+
+# ============================================================
+# EFFICACY GROUPS
+#
+# ** = effective
+# *  = intermediate
+# no star = ineffective
+# ============================================================
+
+EFFICACY_MAP <- c(
+  "06" = "Effective",
+  "07" = "Ineffective",
+  "08" = "Ineffective",
+  "09" = "Effective",
+  "10" = "Ineffective",
+  "11" = "Intermediate",
+  "12" = "Effective",
+  "13" = "Effective",
+  "14" = "Intermediate",
+  "15" = "Intermediate",
+  "16" = "Intermediate"
+)
+
+
+# Display names
+TCR_LABELS <- c(
+  "06" = "6**",
+  "07" = "7",
+  "08" = "8",
+  "09" = "9**",
+  "10" = "10",
+  "11" = "11*",
+  "12" = "12**",
+  "13" = "13**",
+  "14" = "14*",
+  "15" = "15*",
+  "16" = "16*"
+)
+
+
+# Exact efficacy colors
+EFFICACY_COLORS <- c(
+  "Effective" = "#377EB8",
+  "Intermediate" = "#999999",
+  "Ineffective" = "#E41A1C"
+)
+```
+
+## Rolling mean
+
+```{r rolling-mean}
+
+rolling_mean <- function(x, window = 200) {
+
+  if (window <= 1) {
+    return(x)
+  }
+
+  as.numeric(
+    stats::filter(
+      x,
+      rep(
+        1 / window,
+        window
+      ),
+      sides = 2
+    )
+  )
+}
+```
+
+## Read one TCR
+
+```{r read-function}
+
+read_tcr <- function(tcr, trial) {
+
+  # ----------------------------------------------------------
+  # Expected input:
+  #
+  # stats_prod/TCR_06_1/dV.dat
+  # ----------------------------------------------------------
+
+  folder <- paste0(
+    "TCR_",
+    tcr,
+    "_",
+    trial
+  )
+
+  input_file <- file.path(
+    BASE_DIR,
+    folder,
+    "dV.dat"
+  )
+
+
+  # ----------------------------------------------------------
+  # Check file
+  # ----------------------------------------------------------
+
+  if (!file.exists(input_file)) {
+
+    warning(
+      paste(
+        "Missing:",
+        input_file
+      )
+    )
+
+    return(NULL)
+  }
+
+
+  # ----------------------------------------------------------
+  # Read dV.dat
+  #
+  # Column 1 = MD timestep
+  # Column 2 = instantaneous ΔV
+  # ----------------------------------------------------------
+
+  dat <- read.table(
+    input_file,
+    header = FALSE,
+    col.names = c(
+      "Step",
+      "Boost_Raw"
+    )
+  )
+
+
+  # Remove invalid rows
+  dat <- dat %>%
+    filter(
+      is.finite(Step),
+      is.finite(Boost_Raw)
+    )
+
+
+  if (nrow(dat) == 0) {
+
+    warning(
+      paste(
+        "No usable data:",
+        input_file
+      )
+    )
+
+    return(NULL)
+  }
+
+
+  # ----------------------------------------------------------
+  # Convert timestep to production time
+  #
+  # Re-zero at beginning of production.
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+      Relative_Step = Step - first(Step),
+
+      Time_ns =
+        Relative_Step *
+        TIMESTEP_FS /
+        1e6
+    )
+
+
+  # ----------------------------------------------------------
+  # Smooth each TCR independently
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+      Boost_Smoothed = rolling_mean(
+        Boost_Raw,
+        window = SMOOTH_WINDOW
+      )
+    )
+
+
+  # ----------------------------------------------------------
+  # Add TCR / efficacy metadata
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+
+      TCR_number = tcr,
+
+      TCR = paste0(
+        "TCR ",
+        TCR_LABELS[tcr]
+      ),
+
+      Efficacy = EFFICACY_MAP[tcr],
+
+      Trial = trial
+    )
+
+
+  return(dat)
+}
+```
+
+## Load all TCRs for selected trial
+
+```{r load-data}
+
+all_data <- list()
+
+counter <- 1
+
+
+for (tcr in TCRS) {
+
+  temp <- read_tcr(
+    tcr = tcr,
+    trial = TRIAL
+  )
+
+
+  if (!is.null(temp)) {
+
+    all_data[[counter]] <- temp
+
+    counter <- counter + 1
+  }
+}
+
+
+# ------------------------------------------------------------
+# Stop if no files loaded
+# ------------------------------------------------------------
+
+if (length(all_data) == 0) {
+
+  stop(
+    paste0(
+      "No dV.dat files were loaded for Trial ",
+      TRIAL,
+      ".\n",
+      "Check BASE_DIR and your stats_prod directories."
+    )
+  )
+}
+
+
+boost_data <- bind_rows(
+  all_data
+)
+
+
+# Set efficacy legend order
+boost_data$Efficacy <- factor(
+  boost_data$Efficacy,
+  levels = c(
+    "Effective",
+    "Intermediate",
+    "Ineffective"
+  )
+)
+
+
+cat(
+  "Loaded",
+  length(unique(boost_data$TCR)),
+  "TCRs for Trial",
+  TRIAL,
+  "\n"
+)
+```
+
+## Check trajectory coverage
+
+```{r trajectory-check}
+
+trajectory_check <- boost_data %>%
+
+  group_by(
+    TCR,
+    Efficacy
+  ) %>%
+
+  summarise(
+
+    Points = n(),
+
+    Start_ns = min(
+      Time_ns,
+      na.rm = TRUE
+    ),
+
+    End_ns = max(
+      Time_ns,
+      na.rm = TRUE
+    ),
+
+    Mean_dV = mean(
+      Boost_Raw,
+      na.rm = TRUE
+    ),
+
+    SD_dV = sd(
+      Boost_Raw,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+
+knitr::kable(
+  trajectory_check,
+  digits = 3,
+  caption = paste(
+    "GaMD boost-potential coverage — Trial",
+    TRIAL
+  )
+)
+```
+
+## Plot all TCRs together
+
+```{r plot, fig.width=16, fig.height=8}
+
+# ============================================================
+# BASE PLOT
+#
+# IMPORTANT:
+# group = TCR means each TCR remains its own independent line.
+#
+# color = Efficacy means TCRs in the same efficacy group share
+# the same color.
+# ============================================================
+
+p <- ggplot(
+  boost_data,
+  aes(
+    x = Time_ns,
+    group = TCR,
+    color = Efficacy
+  )
+)
+
+
+# ============================================================
+# OPTIONAL RAW LINES
+# ============================================================
+
+if (SHOW_RAW_LINES) {
+
+  p <- p +
+
+    geom_line(
+      aes(
+        y = Boost_Raw
+      ),
+      linewidth = 0.25,
+      alpha = 0.10,
+      na.rm = TRUE
+    )
+}
+
+
+# ============================================================
+# SMOOTHED LINES
+# ============================================================
+
+p <- p +
+
+  geom_line(
+    aes(
+      y = Boost_Smoothed
+    ),
+    linewidth = 0.9,
+    alpha = 0.80,
+    na.rm = TRUE
+  ) +
+
+
+  # ----------------------------------------------------------
+  # EFFICACY COLORS
+  # ----------------------------------------------------------
+
+  scale_color_manual(
+    values = EFFICACY_COLORS,
+
+    breaks = c(
+      "Effective",
+      "Intermediate",
+      "Ineffective"
+    )
+  ) +
+
+
+  # ----------------------------------------------------------
+  # LABELS
+  # ----------------------------------------------------------
+
+  labs(
+
+    title = paste0(
+      "GaMD Boost Potential — Trial ",
+      TRIAL
+    ),
+
+    x = "Time (ns)",
+
+    y = expression(
+      "Boost potential "*Delta*V~"(kcal/mol)"
+    ),
+
+    color = "Efficacy"
+  ) +
+
+
+  # ----------------------------------------------------------
+  # TIME AXIS
+  # ----------------------------------------------------------
+
+  scale_x_continuous(
+
+    limits = c(
+      0,
+      TRAJECTORY_NS
+    ),
+
+    breaks = seq(
+      0,
+      TRAJECTORY_NS,
+      by = 25
+    ),
+
+    expand = c(
+      0,
+      0
+    )
+  ) +
+
+
+  # ----------------------------------------------------------
+  # BOOST-POTENTIAL AXIS
+  # ----------------------------------------------------------
+
+  scale_y_continuous(
+
+    expand = expansion(
+      mult = c(
+        0.03,
+        0.05
+      )
+    )
+  ) +
+
+
+  # ----------------------------------------------------------
+  # SASA-STYLE FORMATTING
+  # ----------------------------------------------------------
+
+  theme_bw(
+    base_size = 18
+  ) +
+
+  theme(
+
+    # White background
+    panel.background = element_rect(
+      fill = "white",
+      color = NA
+    ),
+
+    plot.background = element_rect(
+      fill = "white",
+      color = NA
+    ),
+
+
+    # Light grey major grid only
+    panel.grid.major = element_line(
+      color = "grey88",
+      linewidth = 0.45
+    ),
+
+    panel.grid.minor = element_blank(),
+
+
+    # Black frame
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.8
+    ),
+
+
+    # Axis titles
+    axis.title.x = element_text(
+      size = 18,
+      face = "bold",
+      color = "black",
+      margin = margin(
+        t = 10
+      )
+    ),
+
+    axis.title.y = element_text(
+      size = 18,
+      face = "bold",
+      color = "black",
+      margin = margin(
+        r = 10
+      )
+    ),
+
+
+    # Axis numbers
+    axis.text.x = element_text(
+      size = 15,
+      color = "black"
+    ),
+
+    axis.text.y = element_text(
+      size = 15,
+      color = "black"
+    ),
+
+
+    # Tick marks
+    axis.ticks = element_line(
+      color = "black",
+      linewidth = 0.6
+    ),
+
+
+    # Plot title
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 21,
+      color = "black"
+    ),
+
+
+    # Legend
+    legend.position = "top",
+
+    legend.justification = "center",
+
+    legend.title = element_text(
+      size = 15,
+      face = "bold"
+    ),
+
+    legend.text = element_text(
+      size = 15
+    ),
+
+    legend.key.width = grid::unit(
+      1.5,
+      "cm"
+    ),
+
+
+    # Margins
+    plot.margin = margin(
+      15,
+      18,
+      15,
+      15
+    )
+  )
+
+
+print(p)
+```
+
+## Save plot
+
+```{r save}
+
+if (SAVE_PLOT) {
+
+  output_file <- file.path(
+    OUTPUT_DIR,
+    paste0(
+      "Trial_",
+      TRIAL,
+      "_all_TCRs_boost_potential_by_efficacy.png"
+    )
+  )
+
+
+  ggsave(
+    filename = output_file,
+    plot = p,
+    width = FIG_WIDTH,
+    height = FIG_HEIGHT,
+    units = "in",
+    dpi = FIG_DPI,
+    bg = "white"
+  )
+
+
+  cat(
+    "Saved:",
+    output_file,
+    "\n"
+  )
+}
+```

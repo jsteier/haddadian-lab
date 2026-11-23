@@ -1,0 +1,242 @@
+---
+title: "TCR Correlation Contact Analysis"
+output: html_notebook
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(dplyr)
+library(stringr)
+library(tidyr)
+library(ggplot2)
+
+knitr::opts_knit$set(root.dir = "/Users/julianasteier/Desktop/TCR_Project")
+```
+
+```{r}
+# -- Settings ------------------------------------------------------------------
+setwd("/Users/julianasteier/Desktop/TCR_Project/")
+
+input_dir  <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/corr_all/correlation_50pct/"
+output_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_contact_table/correlation_50pct/"
+suffixes   <- c(6:16)
+trial      <- 1
+thresholds <- c(0.70, 0.75, 0.80, 0.85, 0.90)
+
+# -- Chain pairs to count (Interface only) -------------------------------------
+chain_pairs <- list(
+  CP1_AP1 = c("CP1", "AP1"),
+  CP1_BP1 = c("CP1", "BP1"),
+  CP1_EP1 = c("CP1", "EP1"),
+  DP1_AP1 = c("DP1", "AP1"),
+  DP1_BP1 = c("DP1", "BP1"),
+  DP1_EP1 = c("DP1", "EP1"),
+  AP1_EP1 = c("AP1", "EP1"),
+  BP1_EP1 = c("BP1", "EP1")
+)
+```
+
+```{r load_data}
+# -- Load all TCR files --------------------------------------------------------
+setwd("/Users/julianasteier/Desktop/TCR_Project/")
+
+data_list <- list()
+
+# 1. Load the data and extract the chains securely using base R
+for (s in suffixes) {
+  s_formatted <- sprintf("%02d", s)
+  file_path   <- file.path(input_dir, paste0(s_formatted, "_", trial, "_allconnect.csv"))
+
+  if (file.exists(file_path)) {
+    df_tcr <- read.csv(file_path, header = TRUE)
+    
+    # Bulletproof way to extract everything after the "_" in the iRes/jRes names
+    df_tcr$iChain <- sub(".*_", "", df_tcr$iRes)
+    df_tcr$jChain <- sub(".*_", "", df_tcr$jRes)
+    
+    data_list[[as.character(s)]] <- df_tcr
+    message(paste("Loaded:", file_path, "--", nrow(df_tcr), "total contacts"))
+  } else {
+    message(paste("File not found:", file_path))
+  }
+}
+
+# 2. Build the master dataframe of ONLY interface contacts using safe subsetting
+all_interfaces <- bind_rows(lapply(names(data_list), function(s) {
+  df <- data_list[[s]]
+  
+  # Create temporary pair columns
+  df$pair1 <- paste(df$iChain, df$jChain, sep="_")
+  df$pair2 <- paste(df$jChain, df$iChain, sep="_")
+  
+  # Filter to keep only the pairs that exist in your chain_pairs list
+  df_filtered <- df[df$pair1 %in% names(chain_pairs) | df$pair2 %in% names(chain_pairs), ]
+  
+  # Add the TCR identifier
+  df_filtered$tcr <- sprintf("%02d", as.numeric(s))
+  
+  return(df_filtered)
+}))
+
+message(paste("Successfully built master interface table with", nrow(all_interfaces), "total interface contacts!"))
+```
+
+```{r threshold_counts}
+# -- Count contacts above correlation thresholds -------------------------------
+tb_counts <- data.frame()
+
+# Safety check: Make sure the master table actually exists and has data
+if (exists("all_interfaces") && nrow(all_interfaces) > 0) {
+  
+  for (s in unique(all_interfaces$tcr)) {
+    # Securely isolate rows for the current TCR using base R brackets
+    df_tcr_current <- all_interfaces[all_interfaces$tcr == s, ]
+    
+    for (thresh in thresholds) {
+      counts <- sapply(names(chain_pairs), function(pair_name) {
+        chain1 <- chain_pairs[[pair_name]][1]
+        chain2 <- chain_pairs[[pair_name]][2]
+        
+        # Count rows matching the threshold and the specific chain pairs
+        nrow(df_tcr_current[df_tcr_current$Corr >= thresh &
+               ((df_tcr_current$iChain == chain1 & df_tcr_current$jChain == chain2) |
+                (df_tcr_current$jChain == chain1 & df_tcr_current$iChain == chain2)), ])
+      })
+      
+      tb_counts <- rbind(tb_counts, data.frame(
+        tcr = s, threshold = thresh,
+        CP1_AP1 = counts["CP1_AP1"], CP1_BP1 = counts["CP1_BP1"], CP1_EP1 = counts["CP1_EP1"],
+        DP1_AP1 = counts["DP1_AP1"], DP1_BP1 = counts["DP1_BP1"], DP1_EP1 = counts["DP1_EP1"],
+        AP1_EP1 = counts["AP1_EP1"], BP1_EP1 = counts["BP1_EP1"],
+        total = sum(counts), stringsAsFactors = FALSE
+      ))
+    }
+  }
+  print(tb_counts)
+  
+} else {
+  message("Warning: 'all_interfaces' is empty. Please re-run the load_data chunk first!")
+}
+```
+
+```{r}
+# -- Advanced Ranking metrics per TCR ------------------------------------------
+
+# 1. Base Metrics & True Weighted Score (Sum of Squared Correlations)
+ranking_table <- all_interfaces %>%
+  group_by(tcr) %>%
+  summarize(
+    n_contacts = n(),
+    mean_corr = round(mean(Corr), 4),
+    median_corr = round(median(Corr), 4),
+    max_corr = round(max(Corr), 4),
+    sum_sq_corr = round(sum(Corr^2), 4) # Punishes weak bonds, rewards strong bonds
+  ) %>%
+  arrange(desc(sum_sq_corr)) %>%
+  mutate(rank_overall = row_number())
+
+# 2. Top 30 Strongest Contacts Mean
+top_30_table <- all_interfaces %>%
+  group_by(tcr) %>%
+  slice_max(order_by = Corr, n = 30) %>%
+  summarize(top_30_mean = round(mean(Corr), 4)) %>%
+  arrange(desc(top_30_mean)) %>%
+  mutate(rank_top30 = row_number())
+
+# Merge the rankings
+final_ranking <- left_join(ranking_table, top_30_table, by = "tcr")
+print(final_ranking)
+```
+
+```{r}
+# -- Identify Hub Residues at the Interface ------------------------------------
+# A hub is a single amino acid that shares many high-correlation edges across the interface
+
+# Extract all residues participating in the interface
+hubs <- bind_rows(
+  all_interfaces %>% select(tcr, res = iRes, Corr),
+  all_interfaces %>% select(tcr, res = jRes, Corr)
+) %>%
+  group_by(tcr, res) %>%
+  summarize(
+    n_connections = n(),
+    weighted_degree = sum(Corr), # Sum of all correlation weights for this residue
+    .groups = "drop"
+  ) %>%
+  arrange(desc(weighted_degree))
+
+# Extract the Top 5 most important interface residues per TCR
+top_hubs_per_tcr <- hubs %>%
+  group_by(tcr) %>%
+  slice_max(order_by = weighted_degree, n = 5)
+
+print(top_hubs_per_tcr)
+```
+
+```{r}
+# -- Plot Configuration: Add your asterisks here! -----------------------------
+# Change the numbers on the left to match your TCRs, and add asterisks on the right.
+# You can add as many or as few as you want to this list.
+tcr_asterisks <- c(
+  "06" = "6**",
+  "07" = "7",
+  "08" = "8",
+  "09" = "9**",
+  "11" = "11*",
+  "12" = "12**",
+  "13" = "13**",
+  "14" = "14*",
+  "15" = "15*",
+  "16" = "16*"
+)
+
+# This helper function automatically applies your asterisks to the plots
+custom_tcr_labels <- function(breaks) {
+  ifelse(breaks %in% names(tcr_asterisks), tcr_asterisks[breaks], breaks)
+}
+# ------------------------------------------------------------------------------
+
+
+# 1. Distribution of all interface correlations (Violin Plot)
+ggplot(all_interfaces, aes(x = reorder(tcr, Corr, FUN = median), y = Corr)) +
+  geom_violin(fill = "lightblue", alpha = 0.5) +
+  geom_boxplot(width = 0.2, fill = "white", outlier.shape = NA) +
+  scale_x_discrete(labels = custom_tcr_labels) + # <-- Applies asterisks here
+  labs(title = "Distribution of Interface Correlation Coefficients per TCR",
+       subtitle = "Ordered by Median Correlation",
+       x = "TCR", y = "Correlation Coefficient") +
+  theme_minimal()
+
+
+# 2. TCR Ranking by Top 30 Strongest Contacts
+ggplot(final_ranking, aes(x = reorder(tcr, -top_30_mean), y = top_30_mean)) +
+  geom_bar(stat = "identity", fill = "purple", alpha = 0.8) +
+  coord_cartesian(ylim = c(min(final_ranking$top_30_mean) - 0.05, max(final_ranking$top_30_mean) + 0.01)) +
+  scale_x_discrete(labels = custom_tcr_labels) + # <-- Applies asterisks here
+  labs(title = "TCR Correlation Coefficient Ranking by the 'Core' Interface (Top 30 Contacts)",
+       x = "TCR", y = "Mean Correlation of Top 30 Contacts") +
+  theme_minimal()
+
+
+# 3. True Weighted Score (Sum of Squared Correlations)
+ggplot(final_ranking, aes(x = reorder(tcr, -sum_sq_corr), y = sum_sq_corr)) +
+  geom_bar(stat = "identity", fill = "darkgreen", alpha = 0.8) +
+  scale_x_discrete(labels = custom_tcr_labels) + # <-- Applies asterisks here
+  labs(title = "TCR Correlation Coefficient Ranking; All Contacts (Sum of Squared Correlations)",
+#  labs(title = "Total Interface Coupling Strength (Sum of Squared Correlations)",
+#       subtitle = "Rewards highly correlated networks while dampening weak noise",
+       x = "TCR", y = "Sum of (Correlation^2)") +
+  theme_minimal()
+```
+
+```{r}
+# -- Save outputs --------------------------------------------------------------
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+write.csv(tb_counts, file.path(output_dir, paste0("trial", trial, "_threshold_counts.csv")), row.names = FALSE)
+write.csv(final_ranking, file.path(output_dir, paste0("trial", trial, "_tcr_ranking.csv")), row.names = FALSE)
+write.csv(top_hubs_per_tcr, file.path(output_dir, paste0("trial", trial, "_top_hub_residues.csv")), row.names = FALSE)
+
+message("Analysis complete. Saved tables to output directory.")
+```
+
+

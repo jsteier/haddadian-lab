@@ -1,0 +1,564 @@
+---
+title: "TCR Angle Change Analysis"
+output:
+  html_notebook:
+    toc: true
+    toc_float: true
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 9,
+  fig.height = 5
+)
+```
+
+# 1. Configuration and plot style
+
+```{r config}
+angle_dir <- "/Users/julianasteier/Desktop/TCR_Project/new_disulf/trial1/fit_angle/"
+
+out_dir <- "/Users/julianasteier/Desktop/TCR_Project/new_disulf/trial1/fit_angle"
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+
+files <- list.files(
+  angle_dir,
+  pattern = "\\change.csv$",
+  full.names = TRUE
+)
+
+# Efficacy group colors
+efficacy_colors <- c(
+  "Effective" = "#0072B2",
+  "Mixed" = "#009E73",
+  "Ineffective" = "#D55E00"
+)
+
+# Individual TCR colors
+tcr_colors <- c(
+  "H6**"  = "#E41A1C",
+  "H7"  = "#377EB8",
+  "H8"  = "#4DAF4A",
+  "H9**"  = "#984EA3",
+  "H10" = "#FF7F00",
+  "H11*" = "#A65628",
+  "H12**" = "#F781BF",
+  "H13**" = "#999999",
+  "H14*" = "#00BFC4",
+  "H15*" = "#B3DE69",
+  "H16*" = "#000000"
+)
+
+
+theme_tcr <- function(base_size = 13) {
+  theme_bw(base_size = base_size) +
+    theme(
+      plot.title = element_text(face = "bold", hjust = 0.5),
+      plot.subtitle = element_text(hjust = 0.5),
+      panel.grid.minor = element_blank(),
+      strip.background = element_rect(fill = "grey90", color = "grey40"),
+      strip.text = element_text(face = "bold"),
+      legend.position = "right"
+    )
+}
+
+length(files)
+files
+```
+
+# 2. Efficacy labels
+
+```{r labels}
+efficacy_map <- tibble(
+  tcr_num = sprintf("%02d", 6:16),
+  tcr = paste0("H", 6:16),
+  label = c(
+    "H6**", "H7", "H8", "H9**", "H10",
+    "H11*", "H12**", "H13**", "H14*", "H15*", "H16*"
+  ),
+  efficacy = c(
+    "Effective", "Ineffective", "Ineffective", "Effective", "Ineffective",
+    "Mixed", "Effective", "Effective", "Mixed", "Mixed", "Mixed"
+  )
+)
+
+efficacy_map
+```
+
+# 3. Read and combine all angle files
+
+```{r read-data}
+extract_tcr_num <- function(x) {
+  x <- basename(x)
+
+  hit1 <- str_match(x, "TCR[_-]?0?([6-9]|1[0-6])")[, 2]
+  hit2 <- str_match(x, "H0?([6-9]|1[0-6])")[, 2]
+
+  hit <- ifelse(!is.na(hit1), hit1, hit2)
+
+  ifelse(is.na(hit), NA_character_, sprintf("%02d", as.integer(hit)))
+}
+
+if (length(files) == 0) {
+  stop("No angle CSV files found in: ", angle_dir)
+}
+
+read_angle_file <- function(f) {
+  df <- read_csv(
+    f,
+    show_col_types = FALSE,
+    name_repair = "unique"
+  )
+
+  # Fix empty or invalid column names before dplyr touches them
+  nm <- names(df)
+  bad_names <- is.na(nm) | nm == ""
+  if (any(bad_names)) {
+    nm[bad_names] <- paste0("unnamed_", seq_len(sum(bad_names)))
+  }
+  names(df) <- make.names(nm, unique = TRUE)
+
+  # Remove any old annotation columns if present
+  df <- df %>%
+    select(
+      -any_of(c(
+        "file",
+        "file_base",
+        "tcr_num",
+        "tcr",
+        "label",
+        "efficacy",
+        "efficacy.x",
+        "efficacy.y",
+        "label.x",
+        "label.y",
+        "tcr.x",
+        "tcr.y"
+      ))
+    )
+
+  df %>%
+    mutate(
+      file = f,
+      file_base = basename(f),
+      tcr_num = extract_tcr_num(file_base)
+    )
+}
+
+angle_df <- map_dfr(files, read_angle_file) %>%
+  left_join(efficacy_map, by = "tcr_num") %>%
+  mutate(
+    efficacy = factor(efficacy, levels = c("Effective", "Mixed", "Ineffective")),
+    label = factor(label, levels = efficacy_map$label),
+    angle_change_deg = as.numeric(angle_change_deg),
+    time_ns = as.numeric(time_ns)
+  )
+
+write_csv(angle_df, file.path(out_dir, "all_tcr_angle_timeseries.csv"))
+
+glimpse(angle_df)
+```
+
+# 4. Check TCR identification
+
+```{r check-tcrs}
+angle_df %>%
+  distinct(file_base, tcr_num, label, efficacy) %>%
+  arrange(tcr_num)
+```
+
+# 5. Individual TCR angle traces
+
+
+```{r plot-traces-separated-by-efficacy, message=FALSE, warning=FALSE}
+# Folder for efficacy-separated plots
+efficacy_trace_dir <- file.path(out_dir, "efficacy_separated_trace_plots")
+dir.create(efficacy_trace_dir, recursive = TRUE, showWarnings = FALSE)
+
+# Optional: clear old plots from this folder
+file.remove(list.files(efficacy_trace_dir, pattern = "\\.(png|pdf)$", full.names = TRUE))
+
+# Clean plotting dataframe
+trace_df <- angle_df %>%
+  dplyr::filter(
+    !is.na(efficacy),
+    !is.na(label),
+    !is.na(time_ns),
+    !is.na(angle_change_deg)
+  ) %>%
+  dplyr::mutate(
+    efficacy_chr = as.character(efficacy),
+    label_chr = as.character(label)
+  )
+
+# Check what groups will be plotted
+trace_df %>%
+  dplyr::distinct(efficacy_chr, label_chr) %>%
+  dplyr::arrange(efficacy_chr, label_chr)
+
+# Make one separate plot per efficacy group
+for (eff in c("Effective", "Mixed", "Ineffective")) {
+  
+  df_eff <- trace_df %>%
+    dplyr::filter(efficacy_chr == eff)
+  
+  if (nrow(df_eff) == 0) {
+    message("Skipping ", eff, ": no rows found.")
+    next
+  }
+  
+  p_eff <- ggplot(
+    df_eff,
+    aes(x = time_ns, y = angle_change_deg, group = label_chr, color = label_chr)
+  ) +
+    geom_line(linewidth = 0.9, alpha = 0.9) +
+    scale_color_manual(values = tcr_colors, drop = FALSE) +
+    labs(
+      title = paste0(eff, " TCR fitted-axis angle change over time"),
+      # subtitle = "Each line represents one TCR; angle change is measured relative to frame 0",
+      x = "Time (ns)",
+      y = "Angle change from frame 0 (degrees)",
+      color = "TCR"
+    ) +
+    theme_tcr()
+  
+  # Show plot in R notebook
+  print(p_eff)
+  
+  # Save plot
+  file_stub <- stringr::str_replace_all(tolower(eff), "\\s+", "_")
+  
+  ggsave(
+    filename = file.path(efficacy_trace_dir, paste0(file_stub, "_tcr_angle_traces.png")),
+    plot = p_eff,
+    width = 7.5,
+    height = 5,
+    dpi = 300
+  )
+  
+  ggsave(
+    filename = file.path(efficacy_trace_dir, paste0(file_stub, "_tcr_angle_traces.pdf")),
+    plot = p_eff,
+    width = 7.5,
+    height = 5
+  )
+}
+
+list.files(efficacy_trace_dir)
+```
+
+# 6. Mean angle trace by efficacy group
+
+```{r group-trace}
+group_trace <- angle_df %>%
+  group_by(efficacy, time_ns) %>%
+  summarise(
+    mean_angle = mean(angle_change_deg, na.rm = TRUE),
+    sd_angle = sd(angle_change_deg, na.rm = TRUE),
+    n_tcrs = n_distinct(label),
+    sem_angle = sd_angle / sqrt(n_tcrs),
+    .groups = "drop"
+  )
+
+p_group <- ggplot(
+  group_trace,
+  aes(x = time_ns, y = mean_angle, color = efficacy, fill = efficacy)
+) +
+  geom_ribbon(
+    aes(ymin = mean_angle - sem_angle, ymax = mean_angle + sem_angle),
+    alpha = 0.18,
+    color = NA
+  ) +
+  geom_line(linewidth = 1.2) +
+  scale_color_manual(values = efficacy_colors, drop = FALSE) +
+  scale_fill_manual(values = efficacy_colors, drop = FALSE) +
+  labs(
+    title = "Mean TCR angle change by efficacy group",
+    # subtitle = "Ribbon shows ± SEM across TCRs within each efficacy group",
+    x = "Time (ns)",
+    y = "Mean angle change from frame 0 (degrees)",
+    color = "Efficacy",
+    fill = "Efficacy"
+  ) +
+  theme_tcr()
+
+p_group
+
+ggsave(file.path(out_dir, "mean_angle_by_efficacy.png"), p_group, width = 8, height = 5, dpi = 300)
+ggsave(file.path(out_dir, "mean_angle_by_efficacy.pdf"), p_group, width = 8, height = 5)
+```
+
+```{r plot-all-tcrs-one-figure, fig.width=9, fig.height=6}
+# keep only usable rows
+plot_df_all <- angle_df %>%
+  dplyr::filter(
+    !is.na(label),
+    !is.na(time_ns),
+    !is.na(angle_change_deg)
+  )
+
+# if label order matters, keep it consistent
+plot_df_all$label <- factor(
+  plot_df_all$label,
+  levels = names(tcr_colors)
+)
+
+# make plot
+p_all_tcrs <- ggplot(
+  plot_df_all,
+  aes(
+    x = time_ns,
+    y = angle_change_deg,
+    color = label,
+    group = label
+  )
+) +
+  geom_line(linewidth = 0.8, alpha = 0.9) +
+  scale_color_manual(values = tcr_colors, drop = FALSE) +
+  labs(
+    title = "TCR Tilt Angle Over Time",
+    # subtitle = "Each TCR shown individually",
+    x = "Time (ns)",
+    y = "Angle Change (degrees)",
+    color = "TCR"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    legend.title = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+# show plot in RStudio
+print(p_all_tcrs)
+
+# save png
+ggsave(
+  filename = file.path(out_dir, "all_TCRs_angle_plot.png"),
+  plot = p_all_tcrs,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+```
+
+
+# 7. Summary metrics per TCR
+
+```{r summary-metrics}
+trapz <- function(x, y) {
+  ord <- order(x)
+  x <- x[ord]
+  y <- y[ord]
+
+  sum(diff(x) * (head(y, -1) + tail(y, -1)) / 2, na.rm = TRUE)
+}
+
+summary_df <- angle_df %>%
+  arrange(label, time_ns) %>%
+  group_by(tcr_num, tcr, label, efficacy) %>%
+  summarise(
+    n_frames = n(),
+    duration_ns = max(time_ns, na.rm = TRUE),
+    mean_angle_deg = mean(angle_change_deg, na.rm = TRUE),
+    median_angle_deg = median(angle_change_deg, na.rm = TRUE),
+    sd_angle_deg = sd(angle_change_deg, na.rm = TRUE),
+    max_angle_deg = max(angle_change_deg, na.rm = TRUE),
+    final_angle_deg = angle_change_deg[which.max(time_ns)],
+    angle_auc_deg_ns = trapz(time_ns, angle_change_deg),
+    angle_slope_deg_per_ns = coef(lm(angle_change_deg ~ time_ns))[2],
+    .groups = "drop"
+  ) %>%
+  arrange(efficacy, tcr_num)
+
+write_csv(summary_df, file.path(out_dir, "tcr_angle_summary_metrics.csv"))
+
+summary_df
+```
+
+# 8. Summary metric plots
+
+```{r summary-plot-function}
+plot_metric <- function(metric, ylab, filename) {
+  jitter_pos <- position_jitter(width = 0.12, height = 0, seed = 11)
+
+  p <- ggplot(summary_df, aes(x = efficacy, y = .data[[metric]])) +
+    geom_boxplot(
+      aes(fill = efficacy),
+      outlier.shape = NA,
+      alpha = 0.25,
+      linewidth = 0.8,
+      color = "grey30"
+    ) +
+    geom_point(
+      aes(color = label),
+      position = jitter_pos,
+      size = 2.8,
+      alpha = 0.95
+    ) +
+    geom_text(
+      aes(label = label, color = label),
+      position = jitter_pos,
+      vjust = -0.9,
+      size = 3,
+      show.legend = FALSE
+    ) +
+    scale_fill_manual(values = efficacy_colors, drop = FALSE) +
+    scale_color_manual(values = tcr_colors, drop = FALSE) +
+    labs(
+      title = ylab,
+      x = "Efficacy group",
+      y = ylab,
+      fill = "Efficacy",
+      color = "TCR"
+    ) +
+    theme_tcr()
+
+  ggsave(file.path(out_dir, paste0(filename, "_tcr_colors.png")), p, width = 6.5, height = 5, dpi = 300)
+  ggsave(file.path(out_dir, paste0(filename, "_tcr_colors.pdf")), p, width = 6.5, height = 5)
+
+  return(p)
+}
+```
+
+## Mean angle change
+
+```{r box-mean-angle}
+p_mean <- plot_metric(
+  "mean_angle_deg",
+  "Mean TCR angle change (degrees)",
+  "box_mean_angle"
+)
+
+p_mean
+```
+
+## Maximum angle change
+
+```{r box-max-angle}
+p_max <- plot_metric(
+  "max_angle_deg",
+  "Maximum TCR angle change (degrees)",
+  "box_max_angle"
+)
+
+p_max
+```
+
+## Final angle change
+
+```{r box-final-angle}
+p_final <- plot_metric(
+  "final_angle_deg",
+  "Final TCR angle change (degrees)",
+  "box_final_angle"
+)
+
+p_final
+```
+
+## Angle fluctuation
+
+```{r box-angle-sd}
+p_sd <- plot_metric(
+  "sd_angle_deg",
+  "TCR angle fluctuation SD (degrees)",
+  "box_angle_sd"
+)
+
+p_sd
+```
+
+## Angle drift slope
+
+```{r box-angle-slope}
+p_slope <- plot_metric(
+  "angle_slope_deg_per_ns",
+  "TCR angle drift slope (degrees/ns)",
+  "box_angle_slope"
+)
+
+p_slope
+```
+
+# 9. Angular deviation versus fluctuation
+
+```{r scatter-mean-sd}
+p_scatter <- ggplot(
+  summary_df,
+  aes(x = mean_angle_deg, y = sd_angle_deg, label = label, color = label)
+) +
+  geom_point(size = 3.2, alpha = 0.9) +
+  geom_text(vjust = -0.8, size = 3, show.legend = FALSE) +
+  facet_wrap(~ efficacy) +
+  scale_color_manual(values = tcr_colors, drop = FALSE) +
+  labs(
+    title = "TCR angular deviation versus fluctuation",
+    subtitle = "Each point represents one TCR",
+    x = "Mean angle change (degrees)",
+    y = "Angle fluctuation SD (degrees)",
+    color = "TCR"
+  ) +
+  theme_tcr()
+
+p_scatter
+
+ggsave(file.path(out_dir, "scatter_mean_angle_vs_sd_tcr_colors.png"), p_scatter, width = 9, height = 5, dpi = 300)
+ggsave(file.path(out_dir, "scatter_mean_angle_vs_sd_tcr_colors.pdf"), p_scatter, width = 9, height = 5)
+```
+
+# 10. Interpretation table
+
+```{r interpretation-table}
+metric_interpretation <- tibble(
+  metric = c(
+    "mean_angle_deg",
+    "max_angle_deg",
+    "final_angle_deg",
+    "sd_angle_deg",
+    "angle_slope_deg_per_ns",
+    "angle_auc_deg_ns"
+  ),
+  interpretation = c(
+    "Average TCR angular deviation across the trajectory",
+    "Largest observed TCR angular deviation",
+    "TCR angular deviation at the final frame",
+    "Magnitude of angular fluctuation over time",
+    "Whether TCR angle tends to drift upward or remain stable",
+    "Cumulative angular deviation over the trajectory"
+  )
+)
+
+metric_interpretation
+```
+
+# 11. Save final angle features
+
+```{r save-final}
+final_summary <- summary_df %>%
+  select(
+    tcr_num,
+    tcr,
+    label,
+    efficacy,
+    n_frames,
+    duration_ns,
+    mean_angle_deg,
+    median_angle_deg,
+    sd_angle_deg,
+    max_angle_deg,
+    final_angle_deg,
+    angle_slope_deg_per_ns,
+    angle_auc_deg_ns
+  )
+
+write_csv(final_summary, file.path(out_dir, "final_tcr_angle_features_for_modeling.csv"))
+
+final_summary
+```

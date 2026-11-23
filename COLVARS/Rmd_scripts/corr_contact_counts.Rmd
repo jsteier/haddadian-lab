@@ -1,0 +1,211 @@
+---
+title: "TCR Correlation Contact Analysis"
+output: html_notebook
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(dplyr)
+library(stringr)
+library(ggplot2)
+```
+
+```{r settings}
+# -- Settings ------------------------------------------------------------------
+input_dir  <- "./trial3_results"
+output_dir <- "./corr_contact_tables"
+suffixes   <- c(6:16)
+trial      <- 3
+thresholds <- c(0.70, 0.75, 0.80, 0.85, 0.90)
+
+# -- Chain pairs to count ------------------------------------------------------
+chain_pairs <- list(
+  CP1_AP1 = c("CP1", "AP1"),
+  CP1_BP1 = c("CP1", "BP1"),
+  CP1_EP1 = c("CP1", "EP1"),
+  DP1_AP1 = c("DP1", "AP1"),
+  DP1_BP1 = c("DP1", "BP1"),
+  DP1_EP1 = c("DP1", "EP1"),
+  AP1_EP1 = c("AP1", "EP1"),
+  BP1_EP1 = c("BP1", "EP1")
+)
+```
+
+```{r load_data}
+# -- Load all TCR files --------------------------------------------------------
+data_list <- list()
+
+for (s in suffixes) {
+  s_formatted <- sprintf("%02d", s)
+  file_path   <- file.path(input_dir, paste0(s_formatted, "_", trial, "_allconnect.csv"))
+
+  if (file.exists(file_path)) {
+    df_tcr <- read.csv(file_path, header = TRUE) %>%
+      mutate(
+        iChain = str_split(iRes, "_", simplify = TRUE)[, 2],
+        jChain = str_split(jRes, "_", simplify = TRUE)[, 2]
+      )
+    data_list[[as.character(s)]] <- df_tcr
+    message(paste("Loaded:", file_path, "--", nrow(df_tcr), "contacts"))
+  } else {
+    message(paste("File not found:", file_path))
+  }
+}
+```
+
+```{r threshold_counts}
+# -- Count contacts above correlation thresholds -------------------------------
+corr_table <- function(data_list, suffixes, thresholds, chain_pairs) {
+
+  tb <- data.frame(
+    tcr       = character(),
+    threshold = numeric(),
+    CP1_AP1   = integer(),
+    CP1_BP1   = integer(),
+    CP1_EP1   = integer(),
+    DP1_AP1   = integer(),
+    DP1_BP1   = integer(),
+    DP1_EP1   = integer(),
+    AP1_EP1   = integer(),
+    BP1_EP1   = integer(),
+    total     = integer(),
+    stringsAsFactors = FALSE
+  )
+
+  for (s in suffixes) {
+
+    if (is.null(data_list[[as.character(s)]])) {
+      message(paste("Skipping TCR", s, "-- data not loaded"))
+      next
+    }
+
+    df <- data_list[[as.character(s)]]
+
+    for (thresh in thresholds) {
+
+      counts <- sapply(names(chain_pairs), function(pair_name) {
+        chain1 <- chain_pairs[[pair_name]][1]
+        chain2 <- chain_pairs[[pair_name]][2]
+        nrow(df %>% filter(
+          Corr >= thresh &
+          ((iChain == chain1 & jChain == chain2) |
+           (iChain == chain2 & jChain == chain1))
+        ))
+      })
+
+      tb <- rbind(tb, data.frame(
+        tcr       = sprintf("%02d", s),
+        threshold = thresh,
+        CP1_AP1   = counts["CP1_AP1"],
+        CP1_BP1   = counts["CP1_BP1"],
+        CP1_EP1   = counts["CP1_EP1"],
+        DP1_AP1   = counts["DP1_AP1"],
+        DP1_BP1   = counts["DP1_BP1"],
+        DP1_EP1   = counts["DP1_EP1"],
+        AP1_EP1   = counts["AP1_EP1"],
+        BP1_EP1   = counts["BP1_EP1"],
+        total     = sum(counts),
+        stringsAsFactors = FALSE
+      ))
+    }
+  }
+  return(tb)
+}
+
+threshold_result <- corr_table(data_list, suffixes, thresholds, chain_pairs)
+print(threshold_result)
+```
+
+```{r ranking_metrics}
+# -- Ranking metrics per TCR ---------------------------------------------------
+ranking_table <- function(data_list, suffixes, chain_pairs) {
+
+  tb <- data.frame(
+    tcr            = character(),
+    n_contacts     = integer(),
+    mean_corr      = numeric(),
+    median_corr    = numeric(),
+    max_corr       = numeric(),
+    corr_score     = numeric(),
+    weighted_score = numeric(),
+    stringsAsFactors = FALSE
+  )
+
+  for (s in suffixes) {
+
+    if (is.null(data_list[[as.character(s)]])) next
+
+    df <- data_list[[as.character(s)]]
+
+    # Filter to only interface contacts between defined chain pairs
+    interface_df <- do.call(rbind, lapply(names(chain_pairs), function(pair_name) {
+      chain1 <- chain_pairs[[pair_name]][1]
+      chain2 <- chain_pairs[[pair_name]][2]
+      df %>% filter(
+        (iChain == chain1 & jChain == chain2) |
+        (iChain == chain2 & jChain == chain1)
+      )
+    }))
+
+    tb <- rbind(tb, data.frame(
+      tcr            = sprintf("%02d", s),
+      n_contacts     = nrow(interface_df),
+      mean_corr      = round(mean(interface_df$Corr), 4),
+      median_corr    = round(median(interface_df$Corr), 4),
+      max_corr       = round(max(interface_df$Corr), 4),
+      corr_score     = round(sum(interface_df$Corr), 4),
+      weighted_score = round(nrow(interface_df) * mean(interface_df$Corr), 4),
+      stringsAsFactors = FALSE
+    ))
+  }
+
+  # Rank by weighted score (highest = best)
+  tb <- tb %>% arrange(desc(weighted_score)) %>%
+    mutate(rank = row_number())
+
+  return(tb)
+}
+
+ranking_result <- ranking_table(data_list, suffixes, chain_pairs)
+print(ranking_result)
+```
+
+```{r plots}
+# -- Plot ranking --------------------------------------------------------------
+
+# Bar plot of weighted score per TCR
+ggplot(ranking_result, aes(x = reorder(tcr, -weighted_score), y = weighted_score)) +
+  geom_bar(stat = "identity", fill = "steelblue") +
+  labs(title = "TCR Ranking by Weighted Correlation Score",
+       x = "TCR", y = "Weighted Score (n_contacts x mean_corr)") +
+  theme_minimal()
+
+# Bar plot of mean correlation per TCR
+ggplot(ranking_result, aes(x = reorder(tcr, -mean_corr), y = mean_corr)) +
+  geom_bar(stat = "identity", fill = "darkgreen") +
+  labs(title = "TCR Ranking by Mean Correlation",
+       x = "TCR", y = "Mean Correlation") +
+  theme_minimal()
+
+# Bar plot of total contacts above 0.75 threshold
+threshold_75 <- threshold_result %>% filter(threshold == 0.75)
+ggplot(threshold_75, aes(x = reorder(tcr, -total), y = total)) +
+  geom_bar(stat = "identity", fill = "coral") +
+  labs(title = "TCR Ranking by Number of Contacts Above 0.75 Correlation",
+       x = "TCR", y = "Number of Contacts") +
+  theme_minimal()
+```
+
+```{r save_output}
+# -- Save outputs --------------------------------------------------------------
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+write.csv(threshold_result,
+          file.path(output_dir, paste0("trial", trial, "_threshold_contact_counts.csv")),
+          row.names = FALSE)
+
+write.csv(ranking_result,
+          file.path(output_dir, paste0("trial", trial, "_tcr_ranking.csv")),
+          row.names = FALSE)
+
+message("Saved threshold contact counts and TCR ranking tables.")
+```

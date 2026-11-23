@@ -1,0 +1,1264 @@
+---
+title: "CDR Loop RMSF Plotting"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: show
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+
+# ============================================================
+# USER SETTINGS
+# ============================================================
+
+# Folder containing the individual files produced by the Tcl script:
+#   06_CDR_RMSF.csv
+#   07_CDR_RMSF.csv
+#   ...
+#   16_CDR_RMSF.csv
+#
+# The notebook works even when only a subset of the TCR files is present.
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/RMSF/CDR_RMSF_results"
+
+# Output folder for all plots and cleaned tables.
+output_dir <- file.path(
+  input_dir,
+  "CDR_RMSF_plots"
+)
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Poster-ready figure settings.
+FIGURE_WIDTH_IN <- 13
+FIGURE_HEIGHT_IN <- 7.5
+FIGURE_DPI <- 400
+
+TITLE_SIZE <- 28
+AXIS_TITLE_SIZE <- 23
+AXIS_TEXT_SIZE <- 18
+LEGEND_TITLE_SIZE <- 21
+LEGEND_TEXT_SIZE <- 18
+
+LINE_WIDTH <- 1.05
+POINT_SIZE <- 2.5
+POINT_ALPHA <- 0.90
+
+# Fraction of empty vertical space placed above the largest value.
+Y_AXIS_PADDING_FRACTION <- 0.07
+
+# Save both PNG and vector PDF versions.
+SAVE_PNG <- TRUE
+SAVE_PDF <- TRUE
+```
+
+# TCR metadata and exact colors
+
+```{r metadata}
+tcr_map <- tibble(
+  tcr_num = stringr::str_pad(
+    as.character(6:16),
+    width = 2,
+    pad = "0"
+  ),
+
+  label = c(
+    "6**",
+    "7",
+    "8",
+    "9**",
+    "10",
+    "11*",
+    "12**",
+    "13**",
+    "14*",
+    "15*",
+    "16*"
+  ),
+
+  efficacy = c(
+    "Effective",
+    "Ineffective",
+    "Ineffective",
+    "Effective",
+    "Ineffective",
+    "Mixed",
+    "Effective",
+    "Effective",
+    "Mixed",
+    "Mixed",
+    "Mixed"
+  )
+)
+
+tcr_colors <- c(
+  "6**"  = "#E41A1C",
+  "7"    = "#377EB8",
+  "8"    = "#4DAF4A",
+  "9**"  = "#984EA3",
+  "10"   = "#FF7F00",
+  "11*"  = "#A65628",
+  "12**" = "#F781BF",
+  "13**" = "#999999",
+  "14*"  = "#00BFC4",
+  "15*"  = "#B3DE69",
+  "16*"  = "#000000"
+)
+
+# Edit only the values on the right to change displayed legend text.
+# The names on the left must continue matching tcr_map$label.
+tcr_legend_labels <- c(
+  "6**"  = "6**",
+  "7"    = "7",
+  "8"    = "8",
+  "9**"  = "9**",
+  "10"   = "10",
+  "11*"  = "11*",
+  "12**" = "12**",
+  "13**" = "13**",
+  "14*"  = "14*",
+  "15*"  = "15*",
+  "16*"  = "16*"
+)
+
+efficacy_levels <- c(
+  "Effective",
+  "Mixed",
+  "Ineffective"
+)
+
+loop_order <- c(
+  "CDR1_alpha",
+  "CDR2_alpha",
+  "CDR3_alpha",
+  "CDR1_beta",
+  "CDR2_beta",
+  "CDR3_beta"
+)
+
+loop_display_labels <- c(
+  "CDR1_alpha" = "CDR1α",
+  "CDR2_alpha" = "CDR2α",
+  "CDR3_alpha" = "CDR3α",
+  "CDR1_beta"  = "CDR1β",
+  "CDR2_beta"  = "CDR2β",
+  "CDR3_beta"  = "CDR3β"
+)
+
+loop_file_tags <- c(
+  "CDR1_alpha" = "CDR1_alpha",
+  "CDR2_alpha" = "CDR2_alpha",
+  "CDR3_alpha" = "CDR3_alpha",
+  "CDR1_beta"  = "CDR1_beta",
+  "CDR2_beta"  = "CDR2_beta",
+  "CDR3_beta"  = "CDR3_beta"
+)
+```
+
+# Find the generated residue-level files
+
+```{r find-files}
+file_pattern <- paste0(
+  "^(",
+  paste(
+    tcr_map$tcr_num,
+    collapse = "|"
+  ),
+  ")_CDR_RMSF\\.csv$"
+)
+
+rmsf_files <- list.files(
+  path = input_dir,
+  pattern = file_pattern,
+  full.names = TRUE
+)
+
+if (length(rmsf_files) == 0) {
+  stop(
+    "No individual CDR RMSF files were found in:\n",
+    input_dir,
+    "\n\nExpected names such as 06_CDR_RMSF.csv."
+  )
+}
+
+file_inventory <- tibble(
+  source_file = basename(rmsf_files),
+  file_path = rmsf_files
+) %>%
+  dplyr::mutate(
+    tcr_num = stringr::str_extract(
+      source_file,
+      "^[0-9]+"
+    )
+  ) %>%
+  dplyr::arrange(
+    as.integer(tcr_num)
+  )
+
+knitr::kable(
+  file_inventory,
+  caption = "CDR RMSF files included in this run"
+)
+```
+
+# Read and validate the generated files
+
+```{r read-data}
+required_columns <- c(
+  "tcr",
+  "display_label",
+  "efficacy",
+  "molid",
+  "loop",
+  "segment",
+  "chain",
+  "resid",
+  "resname",
+  "atom_index",
+  "rmsf_A"
+)
+
+read_cdr_rmsf_file <- function(file_path) {
+
+  current_data <- readr::read_csv(
+    file_path,
+    show_col_types = FALSE,
+    name_repair = "unique"
+  )
+
+  missing_columns <- setdiff(
+    required_columns,
+    names(current_data)
+  )
+
+  if (length(missing_columns) > 0) {
+    stop(
+      "The following columns are missing from ",
+      basename(file_path),
+      ":\n",
+      paste(
+        missing_columns,
+        collapse = ", "
+      )
+    )
+  }
+
+  current_data %>%
+    dplyr::transmute(
+      tcr_num = stringr::str_pad(
+        as.character(
+          suppressWarnings(
+            as.integer(tcr)
+          )
+        ),
+        width = 2,
+        pad = "0"
+      ),
+
+      molid = as.integer(molid),
+      loop = as.character(loop),
+      segment = as.character(segment),
+      chain = as.character(chain),
+
+      resid = as.character(resid),
+
+      resid_numeric = readr::parse_number(
+        as.character(resid)
+      ),
+
+      resname = as.character(resname),
+      atom_index = as.integer(atom_index),
+      rmsf_A = as.numeric(rmsf_A),
+      source_file = basename(file_path)
+    )
+}
+
+rmsf_raw <- purrr::map_dfr(
+  rmsf_files,
+  read_cdr_rmsf_file
+)
+
+unknown_tcrs <- setdiff(
+  unique(rmsf_raw$tcr_num),
+  tcr_map$tcr_num
+)
+
+if (length(unknown_tcrs) > 0) {
+  stop(
+    "Unsupported TCR IDs were found:\n",
+    paste(
+      unknown_tcrs,
+      collapse = ", "
+    )
+  )
+}
+
+unknown_loops <- setdiff(
+  unique(rmsf_raw$loop),
+  loop_order
+)
+
+if (length(unknown_loops) > 0) {
+  stop(
+    "Unrecognized CDR loop names were found:\n",
+    paste(
+      unknown_loops,
+      collapse = ", "
+    )
+  )
+}
+
+if (any(is.na(rmsf_raw$rmsf_A))) {
+  stop("At least one RMSF value could not be converted to numeric.")
+}
+
+if (any(is.na(rmsf_raw$resid_numeric))) {
+  stop("At least one residue number could not be interpreted.")
+}
+```
+
+# Prepare residue-level plotting data
+
+Because the CDR residue numbers differ across TCRs, the per-loop graphs use **position within the loop** on the x-axis. Position 1 is the first residue in that TCR's loop, position 2 is the second residue, and so on.
+
+```{r prepare-data}
+rmsf_data <- rmsf_raw %>%
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) %>%
+  dplyr::group_by(
+    tcr_num,
+    loop
+  ) %>%
+  dplyr::arrange(
+    resid_numeric,
+    atom_index,
+    .by_group = TRUE
+  ) %>%
+  dplyr::mutate(
+    loop_position = dplyr::row_number()
+  ) %>%
+  dplyr::ungroup() %>%
+  dplyr::mutate(
+    label = factor(
+      label,
+      levels = tcr_map$label
+    ),
+
+    efficacy = factor(
+      efficacy,
+      levels = efficacy_levels
+    ),
+
+    loop = factor(
+      loop,
+      levels = loop_order
+    ),
+
+    loop_display = factor(
+      unname(
+        loop_display_labels[
+          as.character(loop)
+        ]
+      ),
+      levels = unname(
+        loop_display_labels[
+          loop_order
+        ]
+      )
+    )
+  ) %>%
+  dplyr::arrange(
+    loop,
+    label,
+    loop_position
+  )
+
+coverage_table <- rmsf_data %>%
+  dplyr::group_by(
+    tcr_num,
+    label,
+    efficacy,
+    loop,
+    loop_display
+  ) %>%
+  dplyr::summarise(
+    first_resid = min(
+      resid_numeric,
+      na.rm = TRUE
+    ),
+
+    last_resid = max(
+      resid_numeric,
+      na.rm = TRUE
+    ),
+
+    n_residues = dplyr::n(),
+
+    minimum_rmsf_A = min(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+
+    maximum_rmsf_A = max(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+knitr::kable(
+  coverage_table,
+  digits = 3,
+  caption = "CDR loop coverage and residue-level RMSF ranges"
+)
+```
+
+# Calculate average RMSF for every CDR loop
+
+Here, **average CDR loop RMSF** means the arithmetic mean of the residue-level Cα RMSF values within that loop for one TCR.
+
+```{r average-loop-rmsf}
+loop_average_data <- rmsf_data %>%
+  dplyr::group_by(
+    tcr_num,
+    label,
+    efficacy,
+    loop,
+    loop_display
+  ) %>%
+  dplyr::summarise(
+    n_residues = dplyr::n(),
+
+    mean_rmsf_A = mean(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+
+    sd_rmsf_A = dplyr::if_else(
+      dplyr::n() > 1,
+      sd(
+        rmsf_A,
+        na.rm = TRUE
+      ),
+      0
+    ),
+
+    minimum_rmsf_A = min(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+
+    maximum_rmsf_A = max(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  ) %>%
+  dplyr::arrange(
+    loop,
+    label
+  )
+
+knitr::kable(
+  loop_average_data,
+  digits = 4,
+  caption = "Average residue-level RMSF within each CDR loop"
+)
+```
+
+# Shared axis limits
+
+All 24 residue-level loop plots use one common y-axis. The four average-loop plots use a second common y-axis appropriate for their smaller range.
+
+```{r shared-axis-limits}
+round_up_to <- function(
+  value,
+  increment = 0.5
+) {
+  ceiling(
+    value / increment
+  ) * increment
+}
+
+shared_residue_y_max <- round_up_to(
+  max(
+    rmsf_data$rmsf_A,
+    na.rm = TRUE
+  ) *
+    (1 + Y_AXIS_PADDING_FRACTION),
+  increment = 0.5
+)
+
+shared_average_y_max <- round_up_to(
+  max(
+    loop_average_data$mean_rmsf_A,
+    na.rm = TRUE
+  ) *
+    (1 + Y_AXIS_PADDING_FRACTION),
+  increment = 0.5
+)
+
+loop_x_limits <- rmsf_data %>%
+  dplyr::group_by(loop) %>%
+  dplyr::summarise(
+    maximum_loop_position = max(
+      loop_position,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+cat(
+  "Shared residue-level y-axis: 0 to",
+  shared_residue_y_max,
+  "Å\n"
+)
+
+cat(
+  "Shared average-loop y-axis: 0 to",
+  shared_average_y_max,
+  "Å\n"
+)
+```
+
+# Poster-ready theme
+
+```{r plot-theme}
+cdr_rmsf_theme <- function() {
+
+  theme_minimal(
+    base_size = AXIS_TEXT_SIZE
+  ) +
+    theme(
+      plot.title = element_text(
+        size = TITLE_SIZE,
+        face = "bold",
+        color = "black",
+        hjust = 0,
+        margin = margin(
+          b = 14
+        )
+      ),
+
+      axis.title.x = element_text(
+        size = AXIS_TITLE_SIZE,
+        face = "plain",
+        color = "black",
+        margin = margin(
+          t = 12
+        )
+      ),
+
+      axis.title.y = element_text(
+        size = AXIS_TITLE_SIZE,
+        face = "plain",
+        color = "black",
+        margin = margin(
+          r = 12
+        )
+      ),
+
+      axis.text.x = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D",
+        margin = margin(
+          t = 6
+        )
+      ),
+
+      axis.text.y = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D",
+        margin = margin(
+          r = 6
+        )
+      ),
+
+      legend.title = element_text(
+        size = LEGEND_TITLE_SIZE,
+        face = "plain",
+        color = "black",
+        margin = margin(
+          b = 8
+        )
+      ),
+
+      legend.text = element_text(
+        size = LEGEND_TEXT_SIZE,
+        color = "black"
+      ),
+
+      legend.position = "right",
+
+      legend.key.height = grid::unit(
+        1.10,
+        "lines"
+      ),
+
+      legend.key.width = grid::unit(
+        1.90,
+        "lines"
+      ),
+
+      panel.grid.major = element_line(
+        color = "#E2E2E2",
+        linewidth = 0.85
+      ),
+
+      panel.grid.minor = element_line(
+        color = "#F1F1F1",
+        linewidth = 0.50
+      ),
+
+      panel.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.margin = margin(
+        t = 18,
+        r = 24,
+        b = 18,
+        l = 18
+      )
+    )
+}
+```
+
+# Plot-saving helper
+
+```{r save-helper}
+save_plot_files <- function(
+  plot_object,
+  file_stem
+) {
+
+  if (SAVE_PNG) {
+    ggsave(
+      filename = paste0(
+        file_stem,
+        ".png"
+      ),
+      plot = plot_object,
+      width = FIGURE_WIDTH_IN,
+      height = FIGURE_HEIGHT_IN,
+      dpi = FIGURE_DPI,
+      bg = "white"
+    )
+  }
+
+  if (SAVE_PDF) {
+    ggsave(
+      filename = paste0(
+        file_stem,
+        ".pdf"
+      ),
+      plot = plot_object,
+      width = FIGURE_WIDTH_IN,
+      height = FIGURE_HEIGHT_IN,
+      bg = "white"
+    )
+  }
+}
+```
+
+# Generate 24 residue-level CDR loop graphs
+
+For each of the six loops, this produces:
+
+1. All available TCRs combined
+2. Effective TCRs
+3. Mixed TCRs
+4. Ineffective TCRs
+
+```{r residue-level-plots, fig.width=13, fig.height=7.5}
+residue_plot_root <- file.path(
+  output_dir,
+  "residue_level_by_loop"
+)
+
+dir.create(
+  residue_plot_root,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+plot_manifest <- list()
+residue_plot_list <- list()
+
+plot_groups <- c(
+  "All",
+  efficacy_levels
+)
+
+for (current_loop in loop_order) {
+
+  current_loop_label <- unname(
+    loop_display_labels[
+      current_loop
+    ]
+  )
+
+  current_loop_tag <- unname(
+    loop_file_tags[
+      current_loop
+    ]
+  )
+
+  current_loop_dir <- file.path(
+    residue_plot_root,
+    current_loop_tag
+  )
+
+  dir.create(
+    current_loop_dir,
+    recursive = TRUE,
+    showWarnings = FALSE
+  )
+
+  current_x_max <- loop_x_limits %>%
+    dplyr::filter(
+      as.character(loop) == current_loop
+    ) %>%
+    dplyr::pull(
+      maximum_loop_position
+    )
+
+  for (current_group in plot_groups) {
+
+    if (current_group == "All") {
+
+      plot_data <- rmsf_data %>%
+        dplyr::filter(
+          as.character(loop) == current_loop
+        )
+
+      group_title <- "All TCRs"
+      group_slug <- "all"
+
+    } else {
+
+      plot_data <- rmsf_data %>%
+        dplyr::filter(
+          as.character(loop) == current_loop,
+          as.character(efficacy) == current_group
+        )
+
+      group_title <- paste0(
+        current_group,
+        " TCRs"
+      )
+
+      group_slug <- stringr::str_to_lower(
+        current_group
+      )
+    }
+
+    if (nrow(plot_data) == 0) {
+      warning(
+        "Skipping ",
+        current_loop,
+        " / ",
+        current_group,
+        " because no matching data are available."
+      )
+      next
+    }
+
+    present_labels <- tcr_map$label[
+      tcr_map$label %in%
+        as.character(
+          unique(plot_data$label)
+        )
+    ]
+
+    current_plot <- ggplot(
+      plot_data,
+      aes(
+        x = loop_position,
+        y = rmsf_A,
+        color = label,
+        group = label
+      )
+    ) +
+      geom_line(
+        linewidth = LINE_WIDTH,
+        alpha = POINT_ALPHA
+      ) +
+
+      geom_point(
+        size = POINT_SIZE,
+        alpha = POINT_ALPHA
+      ) +
+
+      scale_color_manual(
+        name = "TCR",
+        values = tcr_colors,
+        breaks = present_labels,
+        labels = unname(
+          tcr_legend_labels[
+            present_labels
+          ]
+        ),
+        drop = TRUE
+      ) +
+
+      scale_x_continuous(
+        limits = c(
+          1,
+          current_x_max
+        ),
+        breaks = seq(
+          1,
+          current_x_max,
+          by = 1
+        ),
+        expand = expansion(
+          mult = c(
+            0.02,
+            0.02
+          )
+        )
+      ) +
+
+      scale_y_continuous(
+        limits = c(
+          0,
+          shared_residue_y_max
+        ),
+        breaks = scales::pretty_breaks(
+          n = 6
+        ),
+        expand = expansion(
+          mult = c(
+            0,
+            0
+          )
+        )
+      ) +
+
+      labs(
+        title = paste0(
+          current_loop_label,
+          " RMSF — ",
+          group_title
+        ),
+        x = "Position within CDR loop",
+        y = expression(
+          RMSF~(ring(A))
+        )
+      ) +
+
+      cdr_rmsf_theme() +
+
+      guides(
+        color = guide_legend(
+          override.aes = list(
+            linewidth = 1.8,
+            size = 3.5,
+            alpha = 1
+          )
+        )
+      )
+
+    plot_key <- paste(
+      current_loop,
+      group_slug,
+      sep = "__"
+    )
+
+    residue_plot_list[[
+      plot_key
+    ]] <- current_plot
+
+    print(current_plot)
+
+    file_stem <- file.path(
+      current_loop_dir,
+      paste0(
+        current_loop_tag,
+        "_RMSF_",
+        group_slug,
+        "_TCRs"
+      )
+    )
+
+    save_plot_files(
+      current_plot,
+      file_stem
+    )
+
+    plot_manifest[[
+      length(plot_manifest) + 1
+    ]] <- tibble(
+      plot_category = "Residue-level loop RMSF",
+      loop = current_loop,
+      efficacy_subset = current_group,
+      file_stem = file_stem
+    )
+  }
+}
+```
+
+# Generate four average CDR loop RMSF graphs
+
+These plots show each TCR's mean residue-level RMSF for all six CDR loops.
+
+```{r average-loop-plots, fig.width=13, fig.height=7.5}
+average_plot_dir <- file.path(
+  output_dir,
+  "average_CDR_loop_RMSF"
+)
+
+dir.create(
+  average_plot_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+average_plot_list <- list()
+
+for (current_group in plot_groups) {
+
+  if (current_group == "All") {
+
+    plot_data <- loop_average_data
+
+    group_title <- "All TCRs"
+    group_slug <- "all"
+
+  } else {
+
+    plot_data <- loop_average_data %>%
+      dplyr::filter(
+        as.character(efficacy) == current_group
+      )
+
+    group_title <- paste0(
+      current_group,
+      " TCRs"
+    )
+
+    group_slug <- stringr::str_to_lower(
+      current_group
+    )
+  }
+
+  if (nrow(plot_data) == 0) {
+    warning(
+      "Skipping average-loop plot for ",
+      current_group,
+      " because no matching data are available."
+    )
+    next
+  }
+
+  present_labels <- tcr_map$label[
+    tcr_map$label %in%
+      as.character(
+        unique(plot_data$label)
+      )
+  ]
+
+  current_plot <- ggplot(
+    plot_data,
+    aes(
+      x = loop_display,
+      y = mean_rmsf_A,
+      color = label,
+      group = label
+    )
+  ) +
+    geom_line(
+      linewidth = LINE_WIDTH,
+      alpha = POINT_ALPHA
+    ) +
+
+    geom_point(
+      size = POINT_SIZE + 0.5,
+      alpha = POINT_ALPHA
+    ) +
+
+    scale_color_manual(
+      name = "TCR",
+      values = tcr_colors,
+      breaks = present_labels,
+      labels = unname(
+        tcr_legend_labels[
+          present_labels
+        ]
+      ),
+      drop = TRUE
+    ) +
+
+    scale_y_continuous(
+      limits = c(
+        0,
+        shared_average_y_max
+      ),
+      breaks = scales::pretty_breaks(
+        n = 6
+      ),
+      expand = expansion(
+        mult = c(
+          0,
+          0
+        )
+      )
+    ) +
+
+    labs(
+      title = paste0(
+        "Average CDR Loop RMSF — ",
+        group_title
+      ),
+      x = "CDR loop",
+      y = expression(
+        Mean~RMSF~(ring(A))
+      )
+    ) +
+
+    cdr_rmsf_theme() +
+
+    theme(
+      axis.text.x = element_text(
+        size = AXIS_TEXT_SIZE,
+        angle = 0,
+        hjust = 0.5,
+        color = "#4D4D4D"
+      )
+    ) +
+
+    guides(
+      color = guide_legend(
+        override.aes = list(
+          linewidth = 1.8,
+          size = 3.8,
+          alpha = 1
+        )
+      )
+    )
+
+  average_plot_list[[
+    group_slug
+  ]] <- current_plot
+
+  print(current_plot)
+
+  file_stem <- file.path(
+    average_plot_dir,
+    paste0(
+      "average_CDR_loop_RMSF_",
+      group_slug,
+      "_TCRs"
+    )
+  )
+
+  save_plot_files(
+    current_plot,
+    file_stem
+  )
+
+  plot_manifest[[
+    length(plot_manifest) + 1
+  ]] <- tibble(
+    plot_category = "Average CDR loop RMSF",
+    loop = "All six loops",
+    efficacy_subset = current_group,
+    file_stem = file_stem
+  )
+}
+```
+
+
+# Summary table: one row per TCR and one column per CDR loop
+
+This table reports the **mean residue-level Cα RMSF within each CDR loop** for every TCR. Values are in Å.
+
+```{r cdr-rmsf-summary-table}
+cdr_rmsf_summary_table <- loop_average_data %>%
+  dplyr::mutate(
+    loop_display = as.character(loop_display),
+    label = as.character(label),
+    efficacy = as.character(efficacy)
+  ) %>%
+  dplyr::select(
+    tcr_num,
+    label,
+    efficacy,
+    loop_display,
+    mean_rmsf_A
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = loop_display,
+    values_from = mean_rmsf_A
+  ) %>%
+  dplyr::arrange(
+    match(
+      label,
+      tcr_map$label
+    )
+  )
+
+knitr::kable(
+  cdr_rmsf_summary_table,
+  digits = 3,
+  caption = "Mean Cα RMSF for each TCR separated by CDR loop (Å)",
+  align = c(
+    "c",
+    "c",
+    "c",
+    rep(
+      "c",
+      length(loop_order)
+    )
+  )
+)
+```
+
+# Optional formatted table: mean ± SD
+
+```{r cdr-rmsf-summary-table-mean-sd}
+cdr_rmsf_summary_mean_sd <- loop_average_data %>%
+  dplyr::mutate(
+    loop_display = as.character(loop_display),
+    label = as.character(label),
+    efficacy = as.character(efficacy),
+
+    rmsf_mean_sd = sprintf(
+      "%.3f ± %.3f",
+      mean_rmsf_A,
+      sd_rmsf_A
+    )
+  ) %>%
+  dplyr::select(
+    tcr_num,
+    label,
+    efficacy,
+    loop_display,
+    rmsf_mean_sd
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = loop_display,
+    values_from = rmsf_mean_sd
+  ) %>%
+  dplyr::arrange(
+    match(
+      label,
+      tcr_map$label
+    )
+  )
+
+knitr::kable(
+  cdr_rmsf_summary_mean_sd,
+  caption = "Mean ± SD of residue-level Cα RMSF within each CDR loop (Å)",
+  align = c(
+    "c",
+    "c",
+    "c",
+    rep(
+      "c",
+      length(loop_order)
+    )
+  )
+)
+```
+
+# Save the summary tables
+
+```{r save-summary-tables}
+readr::write_csv(
+  cdr_rmsf_summary_table,
+  file.path(
+    output_dir,
+    "CDR_RMSF_summary_table_by_TCR_and_loop.csv"
+  )
+)
+
+readr::write_csv(
+  cdr_rmsf_summary_mean_sd,
+  file.path(
+    output_dir,
+    "CDR_RMSF_summary_table_mean_plus_minus_SD.csv"
+  )
+)
+```
+
+
+# Save cleaned data, summaries, and plot manifest
+
+```{r save-tables}
+plot_manifest_table <- dplyr::bind_rows(
+  plot_manifest
+)
+
+readr::write_csv(
+  rmsf_data,
+  file.path(
+    output_dir,
+    "CDR_RMSF_cleaned_residue_level_data.csv"
+  )
+)
+
+readr::write_csv(
+  coverage_table,
+  file.path(
+    output_dir,
+    "CDR_RMSF_loop_coverage_table.csv"
+  )
+)
+
+readr::write_csv(
+  loop_average_data,
+  file.path(
+    output_dir,
+    "CDR_RMSF_average_by_TCR_and_loop.csv"
+  )
+)
+
+readr::write_csv(
+  plot_manifest_table,
+  file.path(
+    output_dir,
+    "CDR_RMSF_plot_manifest.csv"
+  )
+)
+
+cat(
+  "\nPlots created:",
+  nrow(plot_manifest_table),
+  "\n"
+)
+
+cat(
+  "Expected when all three efficacy groups are represented: 28\n"
+)
+
+cat(
+  "\nOutput folder:\n",
+  normalizePath(output_dir),
+  "\n"
+)
+
+print(
+  list.files(
+    output_dir,
+    recursive = TRUE
+  )
+)
+```
