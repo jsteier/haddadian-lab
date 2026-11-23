@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # =============================================================================
-# run_TCR_vs_MHC_FEL.sh
+# run_TCR_MHC_RMSD.sh
 #
 # Runs ONE GaMD CE2-reweighted FEL for one TCR:
 #
@@ -14,16 +14,16 @@ set -euo pipefail
 #
 # Usage:
 #
-#   bash run_TCR_vs_MHC_FEL.sh /full/path/to/FEL 06 1
+#   bash run_TCR_MHC_RMSD.sh /full/path/to/FEL 06 1
 #
 # From FEL/scripts:
 #
-#   bash run_TCR_vs_MHC_FEL.sh .. 06 1
+#   bash run_TCR_MHC_RMSD.sh .. 06 1
 #
 # To run all 11 after validating one:
 #
 #   for tcr in 06 07 08 09 10 11 12 13 14 15 16; do
-#       bash run_TCR_vs_MHC_FEL.sh .. "$tcr" 1
+#       bash run_TCR_MHC_RMSD.sh .. "$tcr" 1
 #   done
 # =============================================================================
 

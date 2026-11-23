@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# replot_CE2_emax_red_absent_white_formatted.sh
+# replot_emax_format.sh
 #
 # Replots an existing crossing-angle x COM CE2 landscape with:
 #   - finite bins at EMAX shown as RED
@@ -8,7 +8,7 @@
 #   - original CE2 values and 0-EMAX scale unchanged
 #
 # Usage from FEL/scripts:
-#   bash replot_CE2_emax_red_absent_white_formatted.sh 1 06
+#   bash replot_emax_format.sh 1 06
 # =============================================================================
 
 set -euo pipefail

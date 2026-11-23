@@ -2,13 +2,13 @@
 set -euo pipefail
 
 # =============================================================================
-# gamd_reweight_segmented_logs.sh
+# gamd_reweight.sh
 #
 # Use this when each consecutive GaMD log restarts its local STEP counter at 0.
 # The logs must be supplied in the same chronological order as the DCD segments.
 #
 # Usage:
-#   bash gamd_reweight_segmented_logs.sh \
+#   bash gamd_reweight.sh \
 #       FEL_ROOT TCR TRIAL FIRST_LOCAL_DCD_STEP SAVED_STEP_INTERVAL \
 #       LOG1 LOG2 ...
 #
@@ -28,7 +28,7 @@ EXPECTED_TOTAL_FRAMES=4000
 
 if [[ $# -lt 6 ]]; then
     echo "Usage:"
-    echo "  bash gamd_reweight_segmented_logs.sh \\"
+    echo "  bash gamd_reweight.sh \\"
     echo "      FEL_ROOT TCR TRIAL FIRST_LOCAL_DCD_STEP SAVED_STEP_INTERVAL \\"
     echo "      LOG1 [LOG2 ...]"
     exit 1
