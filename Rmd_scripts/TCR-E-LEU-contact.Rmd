@@ -18,7 +18,7 @@ library(tidyverse)
 # 7_3_contact_AB.dat
 # ...
 # 16_3_contact_AB.dat
-data_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/stable_region/hbond_contact/pMHC_hbond_contact/"
+data_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/hbond_contact/pMHC_hbond_contact/"
 
 # Output folder
 output_dir <- file.path(data_dir, "E7_HSD_contact_tables")

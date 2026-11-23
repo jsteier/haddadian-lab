@@ -6,7 +6,7 @@ library(purrr)
 
 # Folder containing your files:
 # 6_1_rg.dat, 7_1_rg.dat, ..., 16_1_rg.dat
-input_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/DI_trial1/Rg/"
+input_dir <- "/full/path/to/TCR_Project/RMSD/DI_trial1/Rg/"
 
 # Output folder for CSV files
 output_dir <- file.path(input_dir, "rg_csvs/")

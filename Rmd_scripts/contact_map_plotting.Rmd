@@ -8,8 +8,8 @@
 # install.packages("grid")
 # install.packages("gridExtra")
 
-source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
-source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
+source("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
+source("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
 
 library(grid)
 library(gridExtra)
@@ -46,7 +46,7 @@ plot_contact_hist_preset <- function(tcr_num, chain1, chain2, title,
 
 
 #STEP1: replace "REPLACEME" w/ absolute path to CDR_ranges.csv
-CDR_ranges <- read.csv("/Users/julianasteier/Desktop/TCR_Project/com_dat/CDR_ranges.csv", header = TRUE)
+CDR_ranges <- read.csv("/full/path/to/TCR_Project/com_dat/CDR_ranges.csv", header = TRUE)
 
 sapply(trials, function(t){
   s_name <- paste0("suffixes_", t)
@@ -54,7 +54,7 @@ sapply(trials, function(t){
   s <- mget(s_name, envir = .GlobalEnv)[[1]]
   
   #LOAD CONTACT RAW DATA
-  setwd("/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/TCR_contact/")
+  setwd("/full/path/to/TCR_Project/namd_400ns_data/TCR_contact/")
   load_data("com_contact_all.dat", "new_contact_all", s)
   
   #LOAD CONTACT OCCUPANCY
@@ -347,7 +347,7 @@ plot_contact_hist_preset <- function(tcr_num, chain1, chain2, combined = TRUE) {
 }
 
 #STEP1: replace "REPLACEME" w/ absolute path to CDR_ranges.csv
-CDR_ranges <- read.csv("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv", header = TRUE)
+CDR_ranges <- read.csv("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv", header = TRUE)
 
 sapply(trials, function(t){
   s_name <- paste0("suffixes_", t)
@@ -355,7 +355,7 @@ sapply(trials, function(t){
   s <- mget(s_name, envir = .GlobalEnv)[[1]]
   
  #LOAD CONTACT RAW DATA
-  setwd("/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/TCR_contact/")
+  setwd("/full/path/to/TCR_Project/namd_400ns_data/TCR_contact/")
   load_data("contact_all.dat", "new_contact_all", s)
   
   #LOAD CONTACT OCCUPANCY
@@ -484,7 +484,7 @@ for(x in cutoffs){
     class(grob)
     print(grob)
     
-    ggsave(paste0("/Users/julianasteier/Desktop/TCR_Project/namd_400ns_contact_table/TCR_contact", 
+    ggsave(paste0("/full/path/to/TCR_Project/namd_400ns_contact_table/TCR_contact", 
                   paste(trials, collapse = "+"), "/", x, "pct/", 
                   s, "_", "contact_combined", ".png"), 
            plot = grob, device = "png", width = 24, height = 9)
