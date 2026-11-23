@@ -60,8 +60,11 @@ canonical ensemble during free-energy analysis.
 ├── FEL/                    # GaMD-reweighted 2D free energy landscapes
 ├── COLVARS/                # Colvars restraint definitions for biased simulations
 ├── dynetan/                # Dynamical network analysis (DyNetAn)
+├── Rmd_scripts/            # R Markdown notebooks for downstream analysis and plotting
 └── MMGBSA_setup/           # GaMD-reweighted MM/GBSA workflow for Slurm
 ```
+
+> `Rmd_scripts/` is a work in progress and is not yet documented script by script.
 
 Directories with their own documentation: [`FEL/README.md`](FEL/README.md),
 [`TCR_contact_analysis/README.md`](TCR_contact_analysis/README.md), and
