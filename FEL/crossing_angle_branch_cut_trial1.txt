@@ -1,0 +1,5 @@
+Trial: 1
+Branch cut (deg): 346.6292580000
+Largest pooled gap start (deg): 195.2871730000
+Largest pooled gap end (deg): 497.9713430000
+Largest pooled gap size (deg): 302.6841700000
