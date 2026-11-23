@@ -1,16 +1,13 @@
 #!/usr/bin/env python
 # coding: utf-8
 
-# # Generalized Network Analysis Tutorial - Step 2
-# 
-# In the second part of our generalized network analysis tutorial, the user is presented with another jupyter notebook where all the correlation maps calculated in the first part can be translated into molecular visualizations or plots. This notebook is intended to provide a starting point for interactive data analysis. Here, we provide an opportunity for users more comfortable with python programming to tailor the analysis to their specific scientific questions.
-# 
-# We make extensive use of **Pandas** data frames to analyze results from network data and community detection. We also use **NGL View** to create interactive visualizations of optimal paths and network nodes. Finally, the R-Python bridge provided by **rpy2** is also used to exemplify the creation of plots with the `ggplot2` package, matching colors between plots and VMD visualizations.
-# 
-# The last part of this tutorial, **Step 3**, creates the necessary files to visualize and render publication-quality figures using VMD.
+# credits to:  
+# Dynamical Network Analysis: Theoretical and Computational Biophysics Group
+# http://www.ks.uiuc.edu
+
+#this script has been modified for the TCR-pMHC system, all calculations and functionality are as originally designed
 
 # In[1]:
-
 
 # Load the python package
 import argparse
@@ -39,7 +36,6 @@ import ipywidgets as widgets
 
 
 # In[2]:
-
 
 parser = argparse.ArgumentParser(description="Specify prefix, run files.")
 parser.add_argument("tcr_prefix", type=str, help="TCR Prefix #")
@@ -749,9 +745,4 @@ filtered_df = filtered_df.filter(items=['i','iRes', 'j','jRes', 'Corr', 'EdgeTyp
 filtered_df.to_csv(os.path.join("./trial1_results", data_prefix + "_allconnect.csv"), index=False)
 
 filtered_df
-
-
-
-
-
 
