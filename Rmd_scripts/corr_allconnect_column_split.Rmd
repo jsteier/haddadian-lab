@@ -13,7 +13,7 @@ library(purrr)
 
 ```{r paths}
 # Change this to the folder containing your *_allconnect.csv files
-input_dir <- "/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/trial3_results/"
+input_dir <- "/full/path/to/TCR_Project/namd_400ns_data/trial3_results/"
 
 output_dir <- file.path(input_dir, "separated_residue_columns")
 dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
