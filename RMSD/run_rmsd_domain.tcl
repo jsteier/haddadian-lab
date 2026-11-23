@@ -1,44 +1,34 @@
-# run_rmsd_interface_defs.tcl
-# =============================================================================
+# run_rmsd_domain.tcl
 # Interface RMSD over a FIXED residue-range interface definition.
-#
-# Supports two definitions from TCR_Interface_Definition_3.xlsx, selected by
+
 # the interface_def variable below:
 #
-#   "wide"  -- "wider interface (designed for RMSD)"
+#   "wide"  -- "wider interface including Va and Vb TCR sheets + MHC basin"
 #              peptide : chain E, all residues
 #              MHC a   : chain A, resid 29 to 103      (shared)
 #              MHC b   : chain B, resid 20 to 130      (shared)
 #              TCR a   : chain C, one contiguous per-clonotype range
 #              TCR b   : chain D, one contiguous per-clonotype range
-#
-#   "sasa"  -- "SASA region" sheet
+
+#   "sasa"  -- "solvent accessible surface area region"
 #              peptide : chain E, all residues
 #              MHC a   : chain A, narrow contact patches   (shared)
 #              MHC b   : chain B, narrow contact patches   (shared)
 #              TCR a   : chain C, per-clonotype padded CDR set
 #              TCR b   : chain D, per-clonotype padded CDR set
-#
+
 # Chain definitions:
 #   MHC = chains A,B   TCR = chains C,D   peptide = chain E
-#
+
 # Assumes molecules are already loaded, already unwrapped and already
 # backbone-aligned, in the TCR order given by tcr_list below.
-#
-# Replaces the earlier definition (residues with heavy atoms within 4.5 A of
-# the opposite partner in frame 0). Either fixed definition makes the interface
-# atom set trajectory-independent: identical across trials for a given TCR, and
-# identical across all TCRs on the pMHC side.
-#
+
 # Outputs (in $out_dir):
 #   ${tcr}_${trial}_interface_rmsd_${def_tag}.dat
 #   ${tcr}_${trial}_interface_residues_${def_tag}.dat
 # =============================================================================
 
-
-# -----------------------------------------------------------------------------
 # User settings
-# -----------------------------------------------------------------------------
 
 # Which definition to run: "wide" or "sasa"
 set interface_def "wide"
@@ -47,16 +37,14 @@ set interface_def "wide"
 set trial 2
 
 # Assumes loaded molecules are in this TCR order (zero-padded, matches the
-# spreadsheet row labels and the keys of the arrays below)
 set tcr_list {06 07 08 09 10 11 12 13 14 15 16}
 
 # RMSD atoms within the interface residues.
 # "backbone" for smoother interface RMSD; "name CA" or "noh" also valid.
 set rmsd_atoms "backbone"
 
-# Set to 1 to use segnames (AP1/BP1/CP1/DP1/EP1) instead of chain IDs.
-# autopsf converts chains to segments, and some PSFs come through with blank
-# chain fields. If every selection below returns 0 atoms, flip this to 1.
+#Use 1 for segnames (AP1, BP1, CP1, DP1, EP1) safer choice
+#Use 0 for chain IDs (A, B, C, D, E)
 set use_segname 0
 
 # Filename tag and output directory. Defaults follow interface_def so the two
@@ -65,15 +53,13 @@ set def_tag $interface_def
 set out_dir "./RMSD_interface_${interface_def}"
 
 
-# -----------------------------------------------------------------------------
 # Definition 1: "wider interface (designed for RMSD)"
-# -----------------------------------------------------------------------------
 
 set wide_peptide "all"
 set wide_mhc_a   "resid 29 to 103"
 set wide_mhc_b   "resid 20 to 130"
 
-# TCR alpha (chain C), one contiguous range per clonotype
+# TCR alpha (chain C)
 array set wide_tcr_a {
     06 "resid 20 to 130"
     07 "resid 30 to 139"
@@ -88,7 +74,7 @@ array set wide_tcr_a {
     16 "resid 24 to 128"
 }
 
-# TCR beta (chain D), one contiguous range per clonotype
+# TCR beta (chain D)
 array set wide_tcr_b {
     06 "resid 26 to 136"
     07 "resid 16 to 136"
@@ -104,9 +90,7 @@ array set wide_tcr_b {
 }
 
 
-# -----------------------------------------------------------------------------
 # Definition 2: "SASA region" sheet
-# -----------------------------------------------------------------------------
 
 set sasa_peptide "all"
 set sasa_mhc_a   "resid 32 to 39 or resid 45 to 51 or resid 57 to 69 or resid 79 to 96"
@@ -141,9 +125,7 @@ array set sasa_tcr_b {
 }
 
 
-# -----------------------------------------------------------------------------
 # Activate the chosen definition
-# -----------------------------------------------------------------------------
 
 array unset sel_tcr_a
 array unset sel_tcr_b
@@ -173,9 +155,7 @@ switch -- $interface_def {
 file mkdir $out_dir
 
 
-# -----------------------------------------------------------------------------
 # Helper functions
-# -----------------------------------------------------------------------------
 
 proc strip_leading_zero {s} {
     set x [string trimleft $s "0"]
@@ -257,9 +237,7 @@ proc write_interface_residues {mol tcr_sel pmhc_sel out_file} {
 }
 
 
-# -----------------------------------------------------------------------------
 # Build the component and half-interface selections for one clonotype
-# -----------------------------------------------------------------------------
 
 proc interface_components {tcr_raw} {
     global sel_peptide sel_mhc_a sel_mhc_b sel_tcr_a sel_tcr_b
@@ -284,9 +262,7 @@ proc interface_components {tcr_raw} {
 }
 
 
-# -----------------------------------------------------------------------------
 # Per-molecule interface RMSD
-# -----------------------------------------------------------------------------
 
 proc compute_interface_rmsd {mol tcr_raw tcr_label trial rmsd_atoms def_tag def_label out_dir} {
 
@@ -405,9 +381,7 @@ proc compute_interface_rmsd {mol tcr_raw tcr_label trial rmsd_atoms def_tag def_
 }
 
 
-# -----------------------------------------------------------------------------
 # Main loop over loaded molecules
-# -----------------------------------------------------------------------------
 
 set mol_list [lsort -integer [molinfo list]]
 
