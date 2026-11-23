@@ -1,0 +1,195 @@
+# FEL — GaMD-Reweighted Free Energy Landscapes
+
+Two-dimensional, GaMD-reweighted free energy landscapes (FELs) for the panel of 11 CD4<sup>+</sup>
+TCR–pMHC systems (`06`–`16`). Collective variables are extracted from trajectories in VMD, GaMD
+boost potentials are converted into per-frame weights, and `PyReweighting-2D` recovers the
+canonical free energy surface, which is then rendered as a presentation figure.
+
+---
+
+## Landscapes
+
+Five coordinate pairs are supported. The CDR-vs-peptide driver produces seven landscapes per TCR;
+the rest produce one each.
+
+| Driver | CV1 (x) | CV2 (y) |
+|--------|---------|---------|
+| `run_7_CDR_vs_peptide_FEL.sh` | Combined six-loop CDR RMSD, and each of CDR1/2/3 α and β separately | Peptide RMSD |
+| `run_TCR_MHC_RMSD.sh` | Full TCR α+β backbone RMSD | Full MHC α+β backbone RMSD |
+| `run_TCR_vs_Interface_RMSD.sh` | Full TCR backbone RMSD | Interface backbone RMSD |
+| `run_interface_RMSD_vs_TCR_MHC_COM.sh` | Interface backbone RMSD | TCR-interface COM → MHC-interface COM distance (Å) |
+| `run_crossing_angle_vs_TCR_pMHC_COM.sh` | Signed global TCR–pMHC crossing angle (degrees) | Full TCR COM → full pMHC COM distance (Å) |
+
+All RMSD coordinates are backbone RMSDs measured after fitting each frame to the frame-0 MHC
+backbone (`AP1` + `BP1`).
+
+---
+
+## Pipeline
+
+```
+1. setup_FEL_directories.sh   →  create the project tree under a chosen FEL root
+2. calc_*.tcl   (in VMD)      →  write per-frame CV files to systems/<TCR>_<trial>/coordinates/
+3. gamd_reweight*.sh          →  parse GaMD logs into systems/<TCR>_<trial>/inputs/weights.dat
+4. run_*.sh                   →  PyReweighting-2D + smooth plot, into systems/<TCR>_<trial>/results/
+```
+
+Steps 2 and 3 are independent and may be done in either order, but both must finish for a given
+system before step 4.
+
+### Directory layout
+
+`setup_FEL_directories.sh` creates this tree at the FEL root you pass it:
+
+```
+<FEL root>/
+├── scripts/                       # this directory, copied in by the setup script
+├── systems/
+│   └── <TCR>_<trial>/             # 06_1 … 16_1
+│       ├── inputs/
+│       │   ├── weights.dat        # from gamd_reweight*.sh
+│       │   └── gamd_logs/
+│       ├── coordinates/           # from calc_*.tcl
+│       ├── results/               # one subdirectory per landscape
+│       ├── logs/
+│       └── qc/
+├── manifests/
+│   └── system_directories.tsv     # generated index of the above
+└── combined_results/
+```
+
+The repository holds only `scripts/`. The `systems/`, `manifests/`, and `combined_results/` trees
+are generated per run and are not tracked here.
+
+---
+
+## Scripts
+
+### Setup
+
+| Script | Purpose |
+|--------|---------|
+| `setup_FEL_directories.sh` | Builds the project tree for TCRs 06–16 and writes the directory manifest. Usage: `bash setup_FEL_directories.sh /path/to/FEL <trial>` |
+
+### Coordinate extraction (VMD/TCL)
+
+Run these inside VMD with the matched PSF and DCD loaded. Each writes two-column `.dat` files into
+`systems/<TCR>_<trial>/coordinates/`.
+
+| Script | Produces |
+|--------|----------|
+| `calc_7_CDR_vs_peptide_RMSD.tcl` | `<TCR>_<trial>_combined_CDR_vs_peptide_RMSD.dat`, six `<TCR>_<trial>_CDR<N>_<alpha\|beta>_vs_peptide_RMSD.dat`, and a combined `<TCR>_<trial>_all_CDR_and_peptide_RMSD.csv` |
+| `calc_TCR_vs_MHC_RMSD_all_11_loaded.tcl` | `<TCR>_<trial>_TCR_vs_MHC_RMSD.dat` |
+| `calc_Full_TCR_RMSD_vs_Interface_RMSD_all_11.tcl` | `<TCR>_<trial>_Full_TCR_RMSD_vs_Interface_RMSD.dat` |
+| `calc_Interface_RMSD_vs_TCR_MHC_Interface_COM_all_11.tcl` | `<TCR>_<trial>_Interface_RMSD_vs_TCR_MHC_Interface_COM.dat` |
+| `calc_global_crossing_angle_vs_TCR_pMHC_COM.tcl` | `<TCR>_<trial>_Crossing_Angle_vs_TCR_pMHC_COM.dat` |
+
+`calc_7_CDR_vs_peptide_RMSD.tcl` is configured by editing four variables at the top of the file —
+`tcr_id`, `trial_id`, `fel_root`, and `frame_step` — then sourcing it. The remaining `calc_*`
+scripts operate on all 11 systems already loaded in VMD, in order `06`→`16`.
+
+### GaMD reweighting
+
+| Script | Use when |
+|--------|----------|
+| `gamd_reweight.sh` | Each consecutive GaMD log restarts its local `STEP` counter at 0. Logs must be supplied in the same chronological order as the DCD segments. |
+| `gamd_reweight_4000frames.sh` | Same, but stops after collecting exactly 4,000 frame-matched records. |
+
+Both write `systems/<TCR>_<trial>/inputs/weights.dat`.
+
+### Landscape generation
+
+The five `run_*.sh` drivers all take the same three arguments:
+
+```bash
+bash run_<name>.sh <FEL root> <TCR> <trial>
+```
+
+Each driver checks that its coordinate file, `weights.dat`, the reweighting script, and the plotter
+all exist before doing any work, and exits with a `Missing: <path>` message if one is absent.
+
+| Script | Purpose |
+|--------|---------|
+| `PyReweighting-2D-RMSD-fixed.py` | Cumulant-expansion (CE2) 2D reweighting, producing the free energy surface as an `.xvg` |
+| `PyReweighting-2D-RMSD-fixed-v2.py` | Newer variant, preferred automatically by the drivers that support it |
+| `plot_single_smooth_fel.py` | Renders one smooth presentation figure from a PyReweighting `.xvg` |
+| `plot_fel_triptych_like_sample.py` | Three-panel CDR figure assembled from existing CE2 `.xvg` files |
+| `summarize_FEL_coordinate_ranges.py` | Scans all coordinate files to report global CV ranges, used to set shared axis limits |
+
+### Format-only replotting
+
+These re-render an existing final CE2 `.xvg` without recomputing anything, so figure formatting can
+be changed without rerunning the reweighting.
+
+| Script | Purpose |
+|--------|---------|
+| `replot_emax_format.sh` | Crossing-angle × COM landscape with finite bins at `EMAX` shown red and only genuinely absent/NaN bins shown white |
+| `replot_interface_com.sh` | Same treatment for the interface-RMSD × COM landscape |
+
+---
+
+## Usage
+
+Create the project tree and populate `scripts/`:
+
+```bash
+bash setup_FEL_directories.sh /scratch/path/to/FEL 1
+```
+
+Extract coordinates for one system in VMD, then build its weights:
+
+```bash
+bash gamd_reweight.sh /scratch/path/to/FEL 06 1
+```
+
+Determine the shared axis ranges across the whole panel, and set them in the driver:
+
+```bash
+python summarize_FEL_coordinate_ranges.py /scratch/path/to/FEL
+```
+
+Generate one landscape, then the rest of the panel:
+
+```bash
+bash run_7_CDR_vs_peptide_FEL.sh /scratch/path/to/FEL 06 1
+```
+
+```bash
+for tcr in 06 07 08 09 10 11 12 13 14 15 16; do
+    bash run_7_CDR_vs_peptide_FEL.sh /scratch/path/to/FEL "$tcr" 1
+done
+```
+
+Run the drivers from `FEL/scripts` with `..` as the root if the repository checkout is itself the
+FEL root.
+
+---
+
+## Notes
+
+**Frames must correspond exactly.** Each coordinate file and its `weights.dat` must contain the same
+frames in the same order. Matching row counts do **not** prove the timesteps are aligned — verify
+the DCD write frequency against the GaMD log frequency. The drivers compare row counts and will
+stop on a mismatch, but they cannot detect a misalignment that happens to have the right length.
+
+**Generate all 11 coordinate files before plotting.** The drivers scan the whole panel to choose one
+common x/y range, so that landscapes are directly comparable between clonotypes. Running a single
+TCR in isolation produces a landscape on its own axes.
+
+**Crossing angle uses a shared branch cut.** Because the crossing angle is periodic, pooled angle
+values from all 11 TCRs are examined, the largest unsampled gap on the circle is located, the branch
+cut is placed in the middle of that gap, and every TCR is rewrapped with that same cut. The chosen
+value is recorded at the FEL root as `crossing_angle_branch_cut_trial<N>.txt`; the copy in this
+repository is from trial 1. The rewrapped coordinates are written alongside the raw ones as
+`<TCR>_<trial>_Crossing_Angle_vs_TCR_pMHC_COM_rewrapped.dat`.
+
+**Optional plotter.** Several drivers prefer `plot_single_smooth_fel_sharp_edges.py` when it is
+present and fall back to `plot_single_smooth_fel.py` otherwise. Only the fallback is in this
+repository, so that is what currently runs; the drivers handle its absence by design.
+
+**Raw and smoothed figures are both kept.** The unsmoothed PyReweighting output is retained as
+`*_FES_CE2_raw.png` next to the smooth presentation figure `*_FES_CE2.png`.
+
+**`fel_root` in the CDR script is a local path.** `calc_7_CDR_vs_peptide_RMSD.tcl` ships with
+`fel_root` set to the author's scratch directory. Change it, along with `tcr_id`, `trial_id`, and
+`frame_step`, before sourcing it.
