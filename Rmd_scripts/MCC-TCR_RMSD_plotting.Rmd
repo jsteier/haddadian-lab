@@ -12,7 +12,7 @@ library(ggplot2)
 trial <- 1
 
 # Folder containing your MCC RMSD .dat files
-input_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/MCC_100ns/RMSD_interface/"
+input_dir <- "/full/path/to/TCR_Project/RMSD/MCC_100ns/RMSD_interface/"
 
 # Output folder
 output_dir <- file.path(input_dir, "plots")

@@ -5,10 +5,10 @@ library(tidyverse)
 # USER PATHS
 # ============================================================
 
-original_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/DI_trial1/RMSD_total/"
-check_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/DI_COLVARS_check/RMSD_total_check/"
+original_dir <- "/full/path/to/TCR_Project/RMSD/DI_trial1/RMSD_total/"
+check_dir <- "/full/path/to/TCR_Project/RMSD/DI_COLVARS_check/RMSD_total_check/"
 
-output_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/graphs/RMSD_DI_check/"
+output_dir <- "/full/path/to/TCR_Project/RMSD/graphs/RMSD_DI_check/"
 
 individual_output_dir <- file.path(
   output_dir,
