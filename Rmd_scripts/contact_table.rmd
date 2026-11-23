@@ -1,0 +1,229 @@
+---
+title: "Contact occupancy tables"
+output: html_notebook
+---
+
+Builds residue-residue contact-occupancy tables from `*_contact_AB.dat` files, counting
+how many residue pairs exceed a set of contact-time cutoffs, broken down by chain pair.
+
+This replaces five near-identical notebooks, which differed only in configuration:
+
+| Replaced notebook          | Side   | Input                                   |
+|----------------------------|--------|-----------------------------------------|
+| `TCR_contact_table`        | `TCR`  | `heavy_TCR_contact/contact_AB.dat`      |
+| `pMHC_contact_table`       | `pMHC` | `pMHC_saltbr_contact/saltbr_contact_AB.dat` |
+| `contact_tables`           | `TCR`  | `TCR_corr_contact/corr_contact_AB.dat`  |
+| `MCC-TCR_TCR_contact`      | `TCR`  | `MCC_TCRs/.../TCR_heavy_contact/`       |
+| `MCC-TCR_pMHC_contact`     | `pMHC` | `MCC_TCRs/.../pMHC_heavy_contact/`      |
+
+Set the configuration block below and run the notebook; nothing further needs editing.
+
+# Configuration
+
+```{r config}
+# ---------------------------------------------------------------------------
+# Which side of the interface to tabulate.
+#   "TCR"  -> TCR chains C,D against MHC A, MHC B and peptide E
+#   "pMHC" -> MHC chains A,B against peptide E
+# Set `chain_pairs` / `partner_chains` directly to tabulate any other grouping.
+# ---------------------------------------------------------------------------
+side <- "TCR"
+
+# Systems to process. Numeric clonotypes or named TCRs both work:
+#   c(6:16)                              # numbered panel
+#   c("AND", "5C-C7", "M4-3", "M2-3")    # MCC TCRs
+suffixes <- c(6:16)
+
+# Trials to combine. Multiple trials are averaged; a single trial is just filtered.
+trials <- c(3)
+
+# Frames of simulation per trial.
+frames <- 6000
+
+# Input: directory holding <suffix>_<trial>_<input_file> files.
+input_dir  <- "/full/path/to/heavy_TCR_contact/"
+input_file <- "contact_AB.dat"
+
+# Output: directory for the CSV tables, and the contact-time cutoffs to write.
+output_dir <- "/full/path/to/contact_tables/TCR_heavy_contact_table/"
+cutoffs    <- c(40, 50, 60, 70, 75, 80)
+
+# Helper scripts providing load_data_time() and shape_data_time().
+helper_dir <- "/full/path/to/plot_many_trials_tutorial/"
+
+# Optional CDR range table. Set to NA to skip.
+cdr_ranges_csv <- file.path(helper_dir, "CDR_ranges.csv")
+
+# Occupancy pre-filters, applied before the cutoff sweep.
+min_occupancy_per_trial <- 10   # drop pairs below this in any single trial
+min_occupancy_combined  <- 20   # drop pairs below this after averaging
+```
+
+```{r derived}
+# Chain pairs tabulated, as "<this side>_<partner>". Derived from `side`,
+# but may be overridden here for a different grouping.
+chain_pairs <- switch(
+  side,
+  "TCR"  = c("C_E", "D_E", "C_A", "D_A", "C_B", "D_B"),
+  "pMHC" = c("A_E", "B_E"),
+  stop("`side` must be \"TCR\" or \"pMHC\", or set `chain_pairs` manually.")
+)
+
+# Partner chains handed to shape_data_time().
+partner_chains <- switch(
+  side,
+  "TCR"  = c("A", "B", "E"),
+  "pMHC" = c("E")
+)
+
+ruler_time <- frames * length(trials) * 0.2
+
+stopifnot(length(suffixes) > 0, length(trials) > 0, length(chain_pairs) > 0)
+```
+
+# Setup
+
+```{r setup}
+source(file.path(helper_dir, "Color_Helper.R"))
+source(file.path(helper_dir, "Contact_Time_Labeled.R"))
+
+library(grid)
+library(gridExtra)
+library(dplyr)
+library(stringr)
+
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+if (!is.na(cdr_ranges_csv)) {
+  CDR_ranges <- read.csv(cdr_ranges_csv, header = TRUE)
+}
+```
+
+# Load contact occupancy
+
+```{r load}
+# Expects files named <suffix>_<trial>_<input_file>,
+# e.g. 06_3_contact_AB.dat or AND_1_contact_AB.dat
+for (t in trials) {
+  s_name <- paste0("suffixes_", t)
+  assign(s_name, paste0(suffixes, "_", t), envir = .GlobalEnv)
+
+  s <- mget(s_name, envir = .GlobalEnv)[[1]]
+
+  setwd(input_dir)
+  load_data_time(input_file, "time", s)
+}
+```
+
+# Average occupancy across trials
+
+```{r average}
+# Keeps only pairs present in every trial, then averages their occupancy.
+# With a single trial this reduces to a filter.
+invisible(sapply(suffixes, function(s) {
+
+  times <- lapply(trials, function(t) {
+    mget(paste0("time", s, "_", t), envir = .GlobalEnv)[[1]]
+  })
+
+  times_gen <- lapply(times, function(t) {
+    t <- t[t$V11 >= min_occupancy_per_trial, ]
+    return(t[, 1:9])
+  })
+
+  test <- Reduce(function(x, y) {
+    dplyr::inner_join(x, y, by = paste0("V", 1:9))
+  }, times_gen)
+
+  df <- dplyr::bind_rows(times)
+
+  df <- dplyr::semi_join(df, test, by = paste0("V", 1:9)) %>%
+    dplyr::group_by(dplyr::across(paste0("V", 1:9))) %>%
+    dplyr::summarize(
+      V11 = round(sum(V11) / length(trials), 1),
+      .groups = "drop"
+    )
+
+  assign(
+    paste0("time", s),
+    dplyr::filter(df, V11 >= min_occupancy_combined),
+    envir = .GlobalEnv
+  )
+}))
+```
+
+# Shape and label chains
+
+```{r shape}
+shape_data_time("time", partner_chains)
+
+for (s in suffixes) {
+  df <- mget(paste0("shaped_time", s), envir = .GlobalEnv)[[1]]
+
+  df <- df %>%
+    dplyr::mutate(
+      tcr_chain     = substr(stringr::str_split(iRes, "_", simplify = TRUE)[, 2], 1, 1),
+      peptide_chain = substr(stringr::str_split(jRes, "_", simplify = TRUE)[, 2], 1, 1)
+    )
+
+  assign(paste0("shaped_time", s), df, envir = .GlobalEnv)
+}
+```
+
+# Build the table
+
+```{r table}
+# One row per system: a count per chain pair above `cutoff`, plus the row total.
+# Columns follow `chain_pairs`, so the pMHC case yields tcr/A_E/B_E/total and
+# the TCR case yields tcr/C_E/D_E/C_A/D_A/C_B/D_B/total.
+time_table <- function(cutoff) {
+
+  rows <- lapply(suffixes, function(s) {
+
+    df <- mget(paste0("shaped_time", s), envir = .GlobalEnv)[[1]]
+
+    counts <- vapply(chain_pairs, function(x) {
+      parts <- strsplit(x, "_", fixed = TRUE)[[1]]
+      this_chain    <- substr(parts[1], 1, 1)
+      partner_chain <- substr(parts[2], 1, 1)
+
+      nrow(
+        df[
+          df$tcr_chain == this_chain &
+            df$peptide_chain == partner_chain &
+            df$ContactTime >= cutoff,
+        ]
+      )
+    }, integer(1))
+
+    as.data.frame(
+      c(list(tcr = s), as.list(counts), list(total = sum(counts))),
+      stringsAsFactors = FALSE
+    )
+  })
+
+  tb <- do.call(rbind, rows)
+  rownames(tb) <- NULL
+  tb
+}
+```
+
+# Write the tables
+
+```{r write}
+for (cutoff in cutoffs) {
+
+  output_file <- file.path(
+    output_dir,
+    paste0(
+      paste(trials, collapse = "-"),
+      "_trial_new_contact_time_above_",
+      cutoff,
+      ".csv"
+    )
+  )
+
+  write.csv(time_table(cutoff), output_file, row.names = FALSE)
+  message("wrote ", output_file)
+}
+```
