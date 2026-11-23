@@ -11,7 +11,7 @@ library(stringr)
 
 ```{r}
 # CHANGE THIS to the directory containing your interface RMSD files
-rmsd_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/namd_400ns/RMSD_interface/"
+rmsd_dir <- "/full/path/to/TCR_Project/RMSD/namd_400ns/RMSD_interface/"
 
 # Output directory
 out_dir <- file.path(rmsd_dir, "poster_plots")
