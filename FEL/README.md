@@ -225,3 +225,25 @@ edited before it will run:
 
 The two shell scripts keep `${TRIAL}` inside their placeholder, so one edit serves every trial. The
 four drivers that take the root as an argument, and `replot_interface_com.sh`, need no editing.
+
+---
+
+## Attribution
+
+The `PyReweighting-2D-RMSD-fixed.py` and `PyReweighting-2D-RMSD-fixed-v2.py` scripts are **modified
+versions of PyReweighting**, from the **Miao Lab**:
+
+- Repository: <https://github.com/MiaoLab20/pyreweighting>
+- Lab page: <https://www.med.unc.edu/pharm/miaolab/resources/pyreweighting/>
+
+Copyright 2014–2019 Yinglong Miao and William Sinko. The upstream licence permits use and
+modification **subject to citing** the following paper, so any work using these landscapes must
+include it:
+
+> Miao Y, Sinko W, Pierce L, Bucher D, Walker RC, McCammon JA (2014) Improved reweighting of
+> accelerated molecular dynamics simulations for free energy calculation.
+> *Journal of Chemical Theory and Computation* **10**(7): 2677–2689.
+
+The copies here are adapted for the TCR–pMHC systems: the cumulant-expansion slice is corrected,
+coordinate and weight row counts are validated, low-population and saturated bins are masked, and
+hard-coded axis limits are removed. The reweighting method itself is unchanged from the original.
