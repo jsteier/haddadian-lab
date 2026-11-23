@@ -27,7 +27,7 @@ tcrs:
 midway:
   # configure these depending on account/allocations; time/mem can stay the same .
   # should use the absolute path 
- account: "<account name>"
+  account: "<account name>"
   partition: "<partition name>"
   env_path: "/path/to/mmgbsa/env/"
   time: "24:00:00"
