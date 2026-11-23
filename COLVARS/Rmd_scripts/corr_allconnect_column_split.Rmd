@@ -1,0 +1,139 @@
+---
+title: "Split iRes and jRes Columns"
+output: html_notebook
+---
+
+
+```{r setup}
+library(readr)
+library(dplyr)
+library(stringr)
+library(purrr)
+```
+
+```{r paths}
+# Change this to the folder containing your *_allconnect.csv files
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/trial3_results/"
+
+output_dir <- file.path(input_dir, "separated_residue_columns")
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+```{r helper-functions}
+split_residue_column <- function(x) {
+  # Expected format: Gln:9_AP1
+  pieces <- stringr::str_match(x, "^([^:]+):(\\d+)_([^_]+)$")
+
+  tibble(
+    amino_acid = pieces[, 2],
+    residue_id = as.integer(pieces[, 3]),
+    chain = pieces[, 4]
+  )
+}
+
+separate_iRes_jRes_file <- function(file_path) {
+  dat <- readr::read_csv(
+    file_path,
+    show_col_types = FALSE,
+    skip_empty_rows = FALSE
+  )
+
+  original_n <- nrow(dat)
+
+  i_res_split <- split_residue_column(dat$iRes) %>%
+    dplyr::rename(
+      i_amino_acid = amino_acid,
+      i_residue_id = residue_id,
+      i_chain = chain
+    )
+
+  j_res_split <- split_residue_column(dat$jRes) %>%
+    dplyr::rename(
+      j_amino_acid = amino_acid,
+      j_residue_id = residue_id,
+      j_chain = chain
+    )
+
+  separated_dat <- dat %>%
+    dplyr::bind_cols(i_res_split, j_res_split) %>%
+    dplyr::select(
+      i,
+      i_chain,
+      i_amino_acid,
+      i_residue_id,
+      j,
+      j_chain,
+      j_amino_acid,
+      j_residue_id,
+      Corr,
+      EdgeType,
+      dplyr::everything(),
+      -iRes,
+      -jRes
+    )
+
+  if (nrow(separated_dat) != original_n) {
+    stop(
+      "Row count changed for ",
+      basename(file_path),
+      ": input = ", original_n,
+      ", output = ", nrow(separated_dat)
+    )
+  }
+
+  separated_dat
+}
+```
+
+```{r find-files}
+allconnect_files <- list.files(
+  path = input_dir,
+  pattern = "allconnect\\.csv$",
+  full.names = TRUE
+)
+
+allconnect_files
+```
+
+```{r write-separated-files}
+separation_summary <- purrr::map_dfr(allconnect_files, function(file_path) {
+  separated_dat <- separate_iRes_jRes_file(file_path)
+
+  output_name <- stringr::str_replace(
+    basename(file_path),
+    "\\.csv$",
+    "_separated.csv"
+  )
+
+  output_path <- file.path(output_dir, output_name)
+
+  readr::write_csv(separated_dat, output_path)
+
+  tibble(
+    input_file = basename(file_path),
+    output_file = output_name,
+    rows_written = nrow(separated_dat)
+  )
+})
+
+separation_summary
+```
+
+```{r optional-combined-file}
+combined_separated <- purrr::map_dfr(
+  allconnect_files,
+  ~ separate_iRes_jRes_file(.x) %>%
+    dplyr::mutate(source_file = basename(.x))
+)
+
+combined_output_path <- file.path(
+  output_dir,
+  "all_allconnect_separated.csv"
+)
+
+readr::write_csv(combined_separated, combined_output_path)
+
+combined_output_path
+```
+```
+

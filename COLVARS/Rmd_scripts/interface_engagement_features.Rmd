@@ -1,0 +1,531 @@
+```{r}
+# ==============================================================================
+# INDIVIDUAL INTERFACE-ENGAGEMENT FEATURE PLOT
+# ==============================================================================
+#
+# Input file:
+#     <prefix>_raw_contact_features.csv
+#
+# Example:
+#     di_colvars_trial1_raw_contact_features.csv
+#
+# Plot:
+#     x = individual feature value
+#     y = one of the 5 features composing interface engagement
+#
+# Each TCR appears 5 times total, once for each feature.
+#
+# Colors:
+#     ineffective = red
+#     intermediate = grey
+#     effective = blue
+# ==============================================================================
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# PACKAGES
+# ------------------------------------------------------------------------------
+
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# CONFIG
+# ------------------------------------------------------------------------------
+
+INPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/MCC_TCR/trial1/data/final_MCC_goldilocks/interface_engagement/"
+
+PREFIX <- "polar"
+
+OUTPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/MCC_TCR/trial1/data/final_MCC_goldilocks/interface_engagement/zscore_interface_plots/"
+
+USE_ZSCORES <- TRUE
+
+
+# ------------------------------------------------------------------------------
+# BUILD PATHS
+# ------------------------------------------------------------------------------
+
+INPUT_FILE <- file.path(
+  INPUT_DIR,
+  paste0(
+    PREFIX,
+    "_contact_features.csv"
+  )
+)
+
+OUTPUT_FILE <- file.path(
+  OUTPUT_DIR,
+  paste0(
+    PREFIX,
+    "_zscore_individual_engagement_features.png"
+  )
+)
+
+if (!dir.exists(OUTPUT_DIR)) {
+  dir.create(
+    OUTPUT_DIR,
+    recursive = TRUE
+  )
+}
+
+cat("Input file: ", INPUT_FILE, "\n")
+cat("Output file:", OUTPUT_FILE, "\n")
+```
+
+
+
+
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# PLOT VALUE TYPE
+# ------------------------------------------------------------------------------
+
+# FALSE:
+#   Plot the original/raw feature values from raw_contact_features.csv
+#
+# TRUE:
+#   Convert each feature independently to a z-score before plotting.
+
+USE_ZSCORES <- TRUE
+
+```
+
+```{r}
+
+# ------------------------------------------------------------------------------
+# FEATURE DEFINITIONS
+#
+# These are the EXACT five features used to calculate interface engagement
+# in the original Goldilocks analysis.
+# ------------------------------------------------------------------------------
+
+ENGAGEMENT_FEATURES <- c(
+  "n_contacts_total",
+  "sum_occ_total",
+  "n_tcr_resid_engaged",
+  "n_tcr_pep",
+  "sum_occ_tcr_pep"
+)
+
+
+
+# More readable labels for the plot
+FEATURE_LABELS <- c(
+  "n_contacts_total" =
+    "Total retained contacts",
+
+  "sum_occ_total" =
+    "Total contact occupancy",
+
+  "n_tcr_resid_engaged" =
+    "Engaged TCR residues",
+
+  "n_tcr_pep" =
+    "TCR-peptide contacts",
+
+  "sum_occ_tcr_pep" =
+    "TCR-peptide contact occupancy"
+)
+
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# EFFICACY COLORS
+# ------------------------------------------------------------------------------
+
+EFFICACY_COLORS <- c(
+  "Ineffective" = "#E41A1C",
+  "Intermediate" = "#999999",
+  "Effective" = "#377EB8"
+)
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# READ DATA
+# ------------------------------------------------------------------------------
+
+data <- read.csv(
+  INPUT_FILE,
+  stringsAsFactors = FALSE
+)
+
+cat(
+  "Loaded:",
+  INPUT_FILE,
+  "\n"
+)
+
+cat(
+  "Number of TCRs:",
+  nrow(data),
+  "\n"
+)
+
+```
+
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# CHECK REQUIRED COLUMNS
+# ------------------------------------------------------------------------------
+
+required_columns <- c(
+  "tcr",
+  "ord",
+  ENGAGEMENT_FEATURES
+)
+
+missing_columns <- setdiff(
+  required_columns,
+  colnames(data)
+)
+
+if (length(missing_columns) > 0) {
+
+  stop(
+    paste(
+      "Missing required columns:",
+      paste(
+        missing_columns,
+        collapse = ", "
+      )
+    )
+  )
+}
+
+
+# ------------------------------------------------------------------------------
+# EFFICACY LABELS
+#
+# raw_contact_features.csv uses:
+#
+#   ord = 0 -> ineffective
+#   ord = 1 -> intermediate
+#   ord = 2 -> effective
+# ------------------------------------------------------------------------------
+
+data <- data %>%
+  mutate(
+
+    efficacy = case_when(
+
+      ord == 0 ~ "Ineffective",
+
+      ord == 1 ~ "Intermediate",
+
+      ord == 2 ~ "Effective",
+
+      TRUE ~ NA_character_
+
+    ),
+
+    efficacy = factor(
+      efficacy,
+      levels = c(
+        "Ineffective",
+        "Intermediate",
+        "Effective"
+      )
+    )
+
+  )
+
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# CONVERT TO LONG FORMAT
+#
+# One original TCR row becomes five rows:
+#
+# TCR 6 | n_contacts_total
+# TCR 6 | sum_occ_total
+# TCR 6 | n_tcr_resid_engaged
+# TCR 6 | n_tcr_pep
+# TCR 6 | sum_occ_tcr_pep
+#
+# Then repeat for every TCR.
+# ------------------------------------------------------------------------------
+
+plot_data <- data %>%
+
+  select(
+    tcr,
+    efficacy,
+    all_of(
+      ENGAGEMENT_FEATURES
+    )
+  ) %>%
+
+  pivot_longer(
+
+    cols = all_of(
+      ENGAGEMENT_FEATURES
+    ),
+
+    names_to = "feature",
+
+    values_to = "raw_value"
+
+  )
+
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# OPTIONAL Z-SCORE CALCULATION
+#
+# This standardizes EACH FEATURE independently across the TCR cohort.
+#
+# Importantly:
+# this is the same type of feature-level standardization used before the
+# five features are averaged to create interface engagement.
+# ------------------------------------------------------------------------------
+
+plot_data <- plot_data %>%
+
+  group_by(
+    feature
+  ) %>%
+
+  mutate(
+
+    z_value = as.numeric(
+      scale(
+        raw_value
+      )
+    )
+
+  ) %>%
+
+  ungroup()
+```
+
+
+```{r}
+
+# ------------------------------------------------------------------------------
+# SELECT WHAT WILL APPEAR ON X AXIS
+# ------------------------------------------------------------------------------
+
+if (USE_ZSCORES) {
+
+  plot_data <- plot_data %>%
+    mutate(
+      plot_value = z_value
+    )
+
+  X_AXIS_LABEL <- paste0(
+    "Standardized feature value (z-score)"
+  )
+
+} else {
+
+  plot_data <- plot_data %>%
+    mutate(
+      plot_value = raw_value
+    )
+
+  X_AXIS_LABEL <- paste0(
+    "Feature value"
+  )
+
+}
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# CONTROL Y-AXIS ORDER
+#
+# Top-to-bottom order:
+#
+# Total retained contacts
+# Total contact occupancy
+# Engaged TCR residues
+# TCR-peptide contacts
+# TCR-peptide contact occupancy
+# ------------------------------------------------------------------------------
+
+feature_order <- rev(
+  ENGAGEMENT_FEATURES
+)
+
+plot_data <- plot_data %>%
+
+  mutate(
+
+    feature = factor(
+      feature,
+      levels = feature_order
+    )
+
+  )
+```
+
+```{r}
+# ------------------------------------------------------------------------------
+# PLOT
+# ------------------------------------------------------------------------------
+
+feature_plot <- ggplot(
+  plot_data,
+  aes(
+    x = plot_value,
+    y = feature,
+    color = efficacy
+  )
+) +
+
+  # Horizontal reference lines
+  geom_hline(
+    yintercept = seq_along(
+      ENGAGEMENT_FEATURES
+    ),
+    color = "grey90",
+    linewidth = 0.5
+  ) +
+
+  # TCR points
+  geom_point(
+    size = 3.4,
+    alpha = 0.95
+  ) +
+
+  # TCR number beside each point
+  geom_text(
+    aes(
+      label = tcr
+    ),
+    nudge_y = 0.16,
+    size = 3.2,
+    show.legend = FALSE
+  ) +
+
+  # Efficacy colors
+  scale_color_manual(
+    values = EFFICACY_COLORS,
+    name = "Efficacy"
+  ) +
+
+  # Human-readable feature names
+  scale_y_discrete(
+    labels = FEATURE_LABELS
+  ) +
+
+  labs(
+
+    title =
+      "Individual features composing interface engagement",
+
+    subtitle =
+      if (USE_ZSCORES) {
+        "Each feature standardized independently across TCRs"
+      } else {
+        "Raw values from the contact-feature analysis"
+      },
+
+    x =
+      X_AXIS_LABEL,
+
+    y =
+      NULL
+
+  ) +
+
+  theme_classic(
+    base_size = 12
+  ) +
+
+  theme(
+
+    plot.title = element_text(
+      size = 14,
+      face = "bold",
+      hjust = 0.5
+    ),
+
+    plot.subtitle = element_text(
+      size = 10.5,
+      hjust = 0.5
+    ),
+
+    axis.text.y = element_text(
+      size = 10.5,
+      face = "bold"
+    ),
+
+    axis.text.x = element_text(
+      size = 10
+    ),
+
+    axis.title.x = element_text(
+      size = 11
+    ),
+
+    legend.position = "right",
+
+    legend.title = element_text(
+      face = "bold"
+    ),
+
+    plot.margin = margin(
+      15,
+      20,
+      15,
+      15
+    )
+
+  )
+
+
+```
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# DISPLAY
+# ------------------------------------------------------------------------------
+
+feature_plot
+
+```
+
+
+
+```{r}
+# ------------------------------------------------------------------------------
+# SAVE
+#
+# Same general wide Goldilocks-style dimensions.
+# ------------------------------------------------------------------------------
+
+ggsave(
+  filename = OUTPUT_FILE,
+  plot = feature_plot,
+  width = 12,
+  height = 5.6,
+  dpi = 300
+)
+
+cat(
+  "\nSaved plot to:",
+  OUTPUT_FILE,
+  "\n"
+)
+```
+
+
+

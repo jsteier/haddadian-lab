@@ -1,0 +1,634 @@
+---
+title: "GaMD Boost Potential Across Trials"
+output: html_notebook
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+library(dplyr)
+library(grid)
+
+# ============================================================
+# USER SETTINGS
+# ============================================================
+
+# The R notebook is being run from inside the convergence folder
+BASE_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/convergence/"
+
+TRIAL_DIRS <- c(
+  "1" = "trial1_prod_stats",
+  "2" = "trial2_prod_stats",
+  "3" = "trial3_prod_stats",
+  "4" = "trial4_prod_stats"
+)
+
+TRIALS <- c(1, 2, 3, 4)
+
+TCRS <- sprintf("%02d", 6:16)
+
+TIMESTEP_FS <- 2
+TRAJECTORY_NS <- 200
+
+SMOOTH_WINDOW <- 200
+SHOW_RAW_LINES <- FALSE
+
+OUTPUT_DIR <- file.path(
+  BASE_DIR,
+  "mean_boost_all_trials"
+)
+
+dir.create(
+  OUTPUT_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+SAVE_PLOTS <- TRUE
+
+FIG_WIDTH <- 16
+FIG_HEIGHT <- 8
+FIG_DPI <- 300
+
+# ============================================================
+# EFFICACY LABELS
+# ============================================================
+
+EFFICACY_LABELS <- c(
+  "06" = "6**",
+  "07" = "7",
+  "08" = "8",
+  "09" = "9**",
+  "10" = "10",
+  "11" = "11*",
+  "12" = "12**",
+  "13" = "13**",
+  "14" = "14*",
+  "15" = "15*",
+  "16" = "16*"
+)
+```
+
+## Functions
+
+```{r functions}
+
+# ============================================================
+# CENTERED ROLLING MEAN
+# ============================================================
+
+rolling_mean <- function(x, window = 200) {
+
+  if (window <= 1) {
+    return(x)
+  }
+
+  as.numeric(
+    stats::filter(
+      x,
+      filter = rep(
+        1 / window,
+        window
+      ),
+      sides = 2
+    )
+  )
+}
+
+
+# ============================================================
+# READ ONE TCR / ONE TRIAL
+# ============================================================
+
+read_trial <- function(tcr, trial) {
+
+  trial_parent <- TRIAL_DIRS[
+    as.character(trial)
+  ]
+
+  tcr_folder <- paste0(
+    "TCR_",
+    tcr,
+    "_",
+    trial
+  )
+
+  input_file <- file.path(
+    BASE_DIR,
+    trial_parent,
+    tcr_folder,
+    "dV.dat"
+  )
+
+
+  # ----------------------------------------------------------
+  # Check input
+  # ----------------------------------------------------------
+
+  if (!file.exists(input_file)) {
+
+    warning(
+      paste(
+        "Missing:",
+        input_file
+      )
+    )
+
+    return(NULL)
+  }
+
+
+  # ----------------------------------------------------------
+  # Read dV.dat
+  #
+  # Expected format:
+  #
+  # step     boost potential
+  # 0        ...
+  # 2500     ...
+  # 5000     ...
+  #
+  # Column 2 should be the boost-potential quantity you
+  # extracted for the time-series analysis.
+  # ----------------------------------------------------------
+
+  dat <- read.table(
+    input_file,
+    header = FALSE,
+    col.names = c(
+      "Step",
+      "Boost_Raw"
+    )
+  )
+
+
+  # ----------------------------------------------------------
+  # Clean data
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    filter(
+      is.finite(Step),
+      is.finite(Boost_Raw)
+    )
+
+  if (nrow(dat) == 0) {
+
+    warning(
+      paste(
+        "No usable data in:",
+        input_file
+      )
+    )
+
+    return(NULL)
+  }
+
+
+  # ----------------------------------------------------------
+  # Re-zero production time
+  #
+  # This works whether your first column begins at:
+  #
+  # 0, 2500, 5000...
+  #
+  # OR contains the actual NAMD restart timestep.
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+      Relative_Step = Step - min(Step)
+    )
+
+
+  # ----------------------------------------------------------
+  # Convert simulation step -> ns
+  #
+  # 1 ns = 1,000,000 fs
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+      Time_ns =
+        Relative_Step *
+        TIMESTEP_FS /
+        1e6
+    )
+
+
+  # ----------------------------------------------------------
+  # Smooth boost potential
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+      Boost_Smoothed = rolling_mean(
+        Boost_Raw,
+        window = SMOOTH_WINDOW
+      )
+    )
+
+
+  # ----------------------------------------------------------
+  # Metadata
+  # ----------------------------------------------------------
+
+  dat <- dat %>%
+    mutate(
+      TCR = paste0(
+        "TCR_",
+        tcr
+      ),
+
+      Trial = paste0(
+        "Trial ",
+        trial
+      )
+    )
+
+
+  return(dat)
+}
+```
+
+## Load all three trials
+
+```{r load-data}
+
+all_data <- list()
+
+counter <- 1
+
+
+for (tcr in TCRS) {
+
+  for (trial in TRIALS) {
+
+    temp <- read_trial(
+      tcr = tcr,
+      trial = trial
+    )
+
+    if (!is.null(temp)) {
+
+      all_data[[counter]] <- temp
+
+      counter <- counter + 1
+    }
+  }
+}
+
+
+boost_data <- bind_rows(
+  all_data
+)
+
+
+# Make sure the trials always appear in the correct order
+boost_data$Trial <- factor(
+  boost_data$Trial,
+  levels = c(
+    "Trial 1",
+    "Trial 2",
+    "Trial 3",
+    "Trial 4"
+  )
+)
+
+
+# Preview
+head(boost_data)
+```
+
+## Check trajectory coverage
+
+```{r trajectory-check}
+
+trajectory_check <- boost_data %>%
+
+  group_by(
+    TCR,
+    Trial
+  ) %>%
+
+  summarise(
+
+    Points = n(),
+
+    Start_ns = min(
+      Time_ns,
+      na.rm = TRUE
+    ),
+
+    End_ns = max(
+      Time_ns,
+      na.rm = TRUE
+    ),
+
+    Mean_Boost = mean(
+      Boost_Raw,
+      na.rm = TRUE
+    ),
+
+    SD_Boost = sd(
+      Boost_Raw,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+
+knitr::kable(
+  trajectory_check,
+  digits = 3,
+  caption = "Production GaMD boost-potential trajectory coverage"
+)
+```
+
+## Plot boost potential over 200 ns
+
+```{r plots, fig.width=16, fig.height=8}
+
+# ============================================================
+# ONE PLOT PER TCR
+#
+# Each plot:
+#
+# Trial 1 = one line
+# Trial 2 = one line
+# Trial 3 = one line
+#
+# x = 0–200 ns
+# y = smoothed boost potential
+# ============================================================
+
+# ============================================================
+# ONE PLOT PER TCR
+# THREE TRIALS OVER 200 ns
+# ============================================================
+
+for (tcr in TCRS) {
+
+  tcr_name <- paste0(
+    "TCR_",
+    tcr
+  )
+
+  plot_data <- boost_data %>%
+    filter(
+      TCR == tcr_name
+    )
+
+  # Skip if no data
+  if (nrow(plot_data) == 0) {
+
+    message(
+      paste(
+        "No data found for",
+        tcr_name
+      )
+    )
+
+    next
+  }
+
+
+  # ==========================================================
+  # BASE PLOT
+  # ==========================================================
+
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = Time_ns,
+      color = Trial,
+      group = Trial
+    )
+  )
+
+
+  # ==========================================================
+  # OPTIONAL RAW TRACE
+  # ==========================================================
+
+  if (SHOW_RAW_LINES) {
+
+    p <- p +
+      geom_line(
+        aes(
+          y = Boost_Raw
+        ),
+        linewidth = 0.3,
+        alpha = 0.15,
+        na.rm = TRUE
+      )
+  }
+
+
+  # ==========================================================
+  # SMOOTHED TRIAL LINES + FORMATTING
+  # ==========================================================
+
+  p <- p +
+
+    geom_line(
+      aes(
+        y = Boost_Smoothed
+      ),
+      linewidth = 1.1,
+      na.rm = TRUE
+    ) +
+
+    labs(
+      title = paste0(
+        "TCR ",
+        EFFICACY_LABELS[tcr]
+      ),
+
+      x = "Time (ns)",
+
+      y = expression(
+        "Boost potential "*Delta*V~"(kcal/mol)"
+      ),
+
+      color = NULL
+    ) +
+
+    scale_x_continuous(
+      limits = c(
+        0,
+        TRAJECTORY_NS
+      ),
+
+      breaks = seq(
+        0,
+        TRAJECTORY_NS,
+        by = 25
+      ),
+
+      expand = c(
+        0,
+        0
+      )
+    ) +
+
+    scale_y_continuous(
+      expand = expansion(
+        mult = c(
+          0.03,
+          0.05
+        )
+      )
+    ) +
+
+    theme_bw(
+      base_size = 18
+    ) +
+
+    theme(
+
+      # White background
+      panel.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      # Light grey major grid only
+      panel.grid.major = element_line(
+        color = "grey88",
+        linewidth = 0.45
+      ),
+
+      panel.grid.minor = element_blank(),
+
+      # Black rectangular frame
+      panel.border = element_rect(
+        color = "black",
+        fill = NA,
+        linewidth = 0.8
+      ),
+
+      # Axis titles
+      axis.title.x = element_text(
+        size = 18,
+        face = "bold",
+        color = "black",
+        margin = margin(
+          t = 10
+        )
+      ),
+
+      axis.title.y = element_text(
+        size = 18,
+        face = "bold",
+        color = "black",
+        margin = margin(
+          r = 10
+        )
+      ),
+
+      # Axis numbers
+      axis.text.x = element_text(
+        size = 15,
+        color = "black"
+      ),
+
+      axis.text.y = element_text(
+        size = 15,
+        color = "black"
+      ),
+
+      # Tick marks
+      axis.ticks = element_line(
+        color = "black",
+        linewidth = 0.6
+      ),
+
+      # TCR title
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold",
+        size = 21,
+        color = "black"
+      ),
+
+      # Legend
+      legend.position = "top",
+
+      legend.justification = "center",
+
+      legend.text = element_text(
+        size = 15,
+        color = "black"
+      ),
+
+      legend.key.width = grid::unit(
+        1.5,
+        "cm"
+      ),
+
+      # Margins
+      plot.margin = margin(
+        t = 15,
+        r = 18,
+        b = 15,
+        l = 15
+      )
+    )
+
+
+  # ==========================================================
+  # DISPLAY
+  # ==========================================================
+
+  print(p)
+
+
+  # ==========================================================
+  # SAVE
+  # ==========================================================
+
+  if (SAVE_PLOTS) {
+
+    output_file <- file.path(
+      OUTPUT_DIR,
+      paste0(
+        tcr_name,
+        "_boost_potential_3trials_200ns.png"
+      )
+    )
+
+    ggsave(
+      filename = output_file,
+      plot = p,
+      width = FIG_WIDTH,
+      height = FIG_HEIGHT,
+      units = "in",
+      dpi = FIG_DPI,
+      bg = "white"
+    )
+  }
+}
+```
+
+## Export processed data
+
+```{r export-data}
+
+write.csv(
+
+  boost_data,
+
+  file.path(
+    OUTPUT_DIR,
+    "boost_potential_3trials_smoothed.csv"
+  ),
+
+  row.names = FALSE
+)
+```

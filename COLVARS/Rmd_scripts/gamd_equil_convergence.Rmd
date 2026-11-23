@@ -1,0 +1,654 @@
+---
+title: "GaMD Boost Potential Convergence"
+output: html_notebook
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(ggplot2)
+
+
+# USER SETTINGS
+
+
+STATS_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trial4/stats/"
+
+# TCRs to analyze
+ TCRS <- sprintf("%02d", 6:16)
+#TCRS <- sprintf("%02d", 8)
+
+
+# Examples:
+# TRIALS <- c(1)
+# TRIALS <- c(1, 2, 3)
+TRIALS <- c(4)
+
+# Number of bins
+# PyReweighting uses 50 bins for the overall dV
+# anharmonicity calculation.
+N_BINS <- 50
+
+# Remove the initial portion of the equilibration trajectory
+# before the GaMD boost actually becomes active.
+DROP_PREBOOST <- TRUE
+
+# Threshold for deciding whether boost has become active.
+ZERO_TOL <- 1e-10
+
+# Plot settings
+POINT_COLOR <- "#C0392B"
+LINE_COLOR  <- "#E6A09A"
+
+# If TRUE, add a theoretical Gaussian curve for comparison.
+# Leave FALSE to look more like the reference figure.
+SHOW_GAUSSIAN_FIT <- TRUE
+
+# Save PNG plots?
+SAVE_PLOTS <- TRUE
+
+# Figure size
+FIG_WIDTH  <- 6
+FIG_HEIGHT <- 5
+FIG_DPI    <- 300
+```
+
+## Anharmonicity calculation
+
+```{r functions}
+
+# Trapezoidal integration
+
+trapz_equal_spacing <- function(y, dx) {
+
+  if (length(y) < 2) {
+    return(0)
+  }
+
+  sum(
+    (y[-length(y)] + y[-1]) / 2
+  ) * dx
+}
+
+
+# Calculate GaMD anharmonicity
+
+# This follows the same general implementation as
+# PyReweighting:
+
+# gamma = Smax - S
+# S      = - integral p(dV) ln[p(dV)] d(dV)
+# Smax   = 1/2 ln(2*pi*e*variance)
+
+# Important:
+# numpy.var(), used by PyReweighting, uses the population
+# variance. Therefore we calculate variance with mean()
+# rather than R's var(), which uses n - 1.
+
+
+calculate_anharmonicity <- function(dV, n_bins = 50) {
+
+  dV <- dV[is.finite(dV)]
+
+  if (length(dV) < 2) {
+    return(NA_real_)
+  }
+
+  if (max(dV) == min(dV)) {
+    return(NA_real_)
+  }
+
+  # Population variance, matching numpy.var()
+  mean_dV <- mean(dV)
+
+  variance_dV <- mean(
+    (dV - mean_dV)^2
+  )
+
+  # Exactly 50 equal-width bins, similar to
+  # numpy.histogram(data, bins=50)
+  edges <- seq(
+    min(dV),
+    max(dV),
+    length.out = n_bins + 1
+  )
+
+  h <- hist(
+    dV,
+    breaks = edges,
+    plot = FALSE,
+    include.lowest = TRUE,
+    right = FALSE
+  )
+
+  dx <- edges[2] - edges[1]
+
+  # Convert counts into probability density
+  density_values <- h$counts / (length(dV) * dx)
+
+  # Same small number used conceptually by PyReweighting
+  # to prevent log(0)
+  density_values <- density_values + 1e-18
+
+  # Entropy of the observed dV distribution
+  integrand <- density_values * log(density_values)
+
+  S1 <- -trapz_equal_spacing(
+    integrand,
+    dx
+  )
+
+  # Maximum entropy for Gaussian distribution
+  S2 <- 0.5 * log(
+    2 * pi * exp(1) * variance_dV + 1e-18
+  )
+
+  gamma <- S2 - S1
+
+  return(gamma)
+}
+
+
+
+# Make histogram probability values for plotting
+
+# NOTE:
+# For the plot we use counts / total counts rather than
+# probability density.
+
+# This reproduces the scale of the published GaMD figure,
+# where the peak p(dV) is around 0.05-0.10.
+
+make_probability_distribution <- function(dV, n_bins = 50) {
+
+  edges <- seq(
+    min(dV),
+    max(dV),
+    length.out = n_bins + 1
+  )
+
+  h <- hist(
+    dV,
+    breaks = edges,
+    plot = FALSE,
+    include.lowest = TRUE,
+    right = FALSE
+  )
+
+  probability <- h$counts / sum(h$counts)
+
+  data.frame(
+    dV = h$mids,
+    probability = probability,
+    bin_width = diff(edges)[1]
+  )
+}
+
+
+
+# Format anharmonicity in scientific notation for ggplot
+
+# Example:
+# Anharmonicity = 7.18 × 10^-3
+
+
+make_anharm_label <- function(value) {
+
+  if (!is.finite(value)) {
+    return("Anharmonicity == NA")
+  }
+
+  if (value == 0) {
+    return("Anharmonicity == 0")
+  }
+
+  exponent <- floor(log10(abs(value)))
+
+  coefficient <- value / (10^exponent)
+
+  sprintf(
+    "Anharmonicity == %.2f %%*%% 10^{%d}",
+    coefficient,
+    exponent
+  )
+}
+```
+
+## Read all TCRs and make plots
+
+```{r make-plots, fig.width=6, fig.height=5}
+
+# Analyze every TCR / trial
+
+
+summary_list <- list()
+
+result_number <- 1
+
+
+for (trial in TRIALS) {
+
+  for (tcr in TCRS) {
+
+
+    # Directory and input filename
+
+
+    tcr_name <- paste0(
+      "TCR_",
+      tcr,
+      "_",
+      trial
+    )
+
+    tcr_dir <- file.path(
+      STATS_DIR,
+      tcr_name
+    )
+
+    dV_file <- file.path(
+      tcr_dir,
+      "dV.dat"
+    )
+
+
+    cat(
+      "\n====================================================\n"
+    )
+
+    cat(
+      "Processing:",
+      tcr_name,
+      "\n"
+    )
+
+
+
+    # Check that dV.dat exists
+
+    if (!file.exists(dV_file)) {
+
+      cat(
+        "File not found:",
+        dV_file,
+        "\n"
+      )
+
+      next
+    }
+
+
+ 
+    # Read dV.dat
+    # Column 1 = NAMD timestep
+    # Column 2 = instantaneous dV in kcal/mol
+
+
+    dV_data <- read.table(
+      dV_file,
+      header = FALSE,
+      col.names = c(
+        "step",
+        "dV"
+      )
+    )
+
+
+    # Remove bad / non-numeric values
+    dV_data <- dV_data[
+      is.finite(dV_data$step) &
+      is.finite(dV_data$dV),
+    ]
+
+
+ 
+    # Remove initial conventional / pre-boost section
+  
+    # GaMD equilibration logs can contain dV = 0 before the boost becomes active.
+    # We locate the FIRST nonzero boost and retain everything after that point.
+    # We do NOT simply remove every zero because a legitimate later frame could theoretically have dV close to zero.
+
+    if (DROP_PREBOOST) {
+
+      active_indices <- which(
+        abs(dV_data$dV) > ZERO_TOL
+      )
+
+      if (length(active_indices) == 0) {
+
+        cat(
+          "No active GaMD boost found for",
+          tcr_name,
+          "\n"
+        )
+
+        next
+      }
+
+      first_active <- active_indices[1]
+
+      dV_data <- dV_data[
+        first_active:nrow(dV_data),
+      ]
+    }
+
+
+ 
+    # Basic statistics
+
+
+    mean_dV <- mean(
+      dV_data$dV
+    )
+
+    # Population SD to be consistent with numpy
+    sd_dV <- sqrt(
+      mean(
+        (dV_data$dV - mean_dV)^2
+      )
+    )
+
+
+  
+    # Anharmonicity
+  
+
+    gamma <- calculate_anharmonicity(
+      dV_data$dV,
+      n_bins = N_BINS
+    )
+
+
+    cat(
+      "Frames used:",
+      nrow(dV_data),
+      "\n"
+    )
+
+    cat(
+      "Mean dV:",
+      round(mean_dV, 4),
+      "kcal/mol\n"
+    )
+
+    cat(
+      "SD dV:",
+      round(sd_dV, 4),
+      "kcal/mol\n"
+    )
+
+    cat(
+      "Anharmonicity:",
+      signif(gamma, 5),
+      "\n"
+    )
+
+
+  
+    # Build probability distribution
+  
+
+    distribution <- make_probability_distribution(
+      dV_data$dV,
+      n_bins = N_BINS
+    )
+
+
+  
+    # Anharmonicity label
+  
+
+    anharm_label <- make_anharm_label(
+      gamma
+    )
+
+
+  
+    # Main plot
+  
+
+    p <- ggplot(
+      distribution,
+      aes(
+        x = dV,
+        y = probability
+      )
+    ) +
+
+      geom_line(
+        color = LINE_COLOR,
+        linewidth = 0.7
+      ) +
+
+      geom_point(
+        color = POINT_COLOR,
+        shape = 15,
+        size = 2.5
+      ) +
+
+      annotate(
+        "text",
+        x = Inf,
+        y = Inf,
+        label = anharm_label,
+        parse = TRUE,
+        hjust = 1.08,
+        vjust = 1.5,
+        size = 5
+      ) +
+
+      labs(
+        title = paste0(
+          "TCR ",
+          tcr,
+          " — Trial ",
+          trial
+        ),
+        x = expression(
+          Delta*V~"(kcal/mol)"
+        ),
+        y = expression(
+          p(Delta*V)
+        )
+      ) +
+
+      expand_limits(
+        x = 0,
+        y = 0
+      ) +
+
+      scale_y_continuous(
+        expand = expansion(
+          mult = c(
+            0,
+            0.12
+          )
+        )
+      ) +
+
+      scale_x_continuous(
+        expand = expansion(
+          mult = c(
+            0.01,
+            0.04
+          )
+        )
+      ) +
+
+      theme_classic(
+        base_size = 16
+      ) +
+
+      theme(
+        panel.border = element_rect(
+          color = "black",
+          fill = NA,
+          linewidth = 0.8
+        ),
+
+        axis.line = element_blank(),
+
+        axis.text = element_text(
+          color = "black"
+        ),
+
+        axis.title = element_text(
+          color = "black",
+          face = "bold"
+        ),
+
+        plot.title = element_text(
+          hjust = 0.5,
+          face = "bold",
+          size = 16
+        ),
+
+        plot.margin = margin(
+          12,
+          18,
+          12,
+          12
+        )
+      )
+
+
+   
+    # Optional theoretical Gaussian curve
+  
+
+    if (SHOW_GAUSSIAN_FIT) {
+
+      gaussian_x <- seq(
+        min(dV_data$dV),
+        max(dV_data$dV),
+        length.out = 500
+      )
+
+      bin_width <- distribution$bin_width[1]
+
+      gaussian_df <- data.frame(
+        dV = gaussian_x,
+
+        # dnorm gives probability DENSITY.
+        # Multiply by bin width so it is on the same scale as probability per histogram bin.
+        probability =
+          dnorm(
+            gaussian_x,
+            mean = mean_dV,
+            sd = sd_dV
+          ) * bin_width
+      )
+
+      p <- p +
+
+        geom_line(
+          data = gaussian_df,
+          aes(
+            x = dV,
+            y = probability
+          ),
+          inherit.aes = FALSE,
+          linewidth = 0.9,
+          linetype = "dashed"
+        )
+    }
+
+
+  
+    # Show plot in notebook
+ 
+
+    print(p)
+
+
+    # Save plot in the SAME TCR stats directory
+   
+
+    if (SAVE_PLOTS) {
+
+      output_file <- file.path(
+        tcr_dir,
+        paste0(
+          tcr_name,
+          "_dV_distribution.png"
+        )
+      )
+
+      ggsave(
+        filename = output_file,
+        plot = p,
+        width = FIG_WIDTH,
+        height = FIG_HEIGHT,
+        dpi = FIG_DPI
+      )
+
+      cat(
+        "Saved:",
+        output_file,
+        "\n"
+      )
+    }
+
+
+ 
+    # Add to summary
+ 
+
+    summary_list[[result_number]] <- data.frame(
+
+      TCR = paste0(
+        "TCR_",
+        tcr
+      ),
+
+      trial = trial,
+
+      n_points = nrow(
+        dV_data
+      ),
+
+      mean_dV_kcal_mol = mean_dV,
+
+      sd_dV_kcal_mol = sd_dV,
+
+      anharmonicity = gamma
+    )
+
+    result_number <- result_number + 1
+  }
+}
+```
+
+## Anharmonicity summary
+
+```{r summary}
+if (length(summary_list) > 0) {
+
+  anharmonicity_summary <- do.call(
+    rbind,
+    summary_list
+  )
+
+  anharmonicity_summary[
+    ,
+    c(
+      "mean_dV_kcal_mol",
+      "sd_dV_kcal_mol",
+      "anharmonicity"
+    )
+  ] <- round(
+    anharmonicity_summary[
+      ,
+      c(
+        "mean_dV_kcal_mol",
+        "sd_dV_kcal_mol",
+        "anharmonicity"
+      )
+    ],
+    5
+  )
+
+  knitr::kable(
+    anharmonicity_summary,
+    caption = "GaMD boost-potential statistics"
+  )
+}
+```

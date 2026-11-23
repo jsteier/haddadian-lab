@@ -1,0 +1,388 @@
+```{r}
+# multi-trial better combination contact tables
+# shared contacts between trials are counted once with their occupancy values averaged
+# distinct contacts to a trial is counted once, maintaining its original occupancy value
+# all 6 chain-chain combinations + total and shown
+
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(readr)
+
+
+# configuration
+
+# Directory containing the TCR_<trial>_<prefix>_contact folders
+INPUT_ROOT <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2-3_combined/1-2-3_tcr_ca_contact/"
+
+#prefix affects directory name, file name, output file name
+PREFIX <- "ca"
+
+# trials to combine
+TRIALS <- c(1, 2, 3)
+
+# selected tcrs
+TCRS <- as.character(6:16)
+
+# set occupancy threshold
+# example: c(0.25, 0.50)
+OCC_THRESHOLDS <- c(0.40, 0.50, 0.60, 0.70, 0.80)
+
+# Output directory
+OUTPUT_DIR <- file.path(
+  INPUT_ROOT,
+  "combined_contact_tables"
+)
+
+dir.create(
+  OUTPUT_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+
+# contact line parser
+
+CONTACT_PATTERN <- paste0(
+  "^\\s*",
+  "([A-Za-z0-9]+)\\s+",   # chain 1
+  "(-?\\d+)\\s+",         # index 1
+  "(-?\\d+)\\s+",         # resid 1
+  "([A-Za-z0-9]+)\\s+",   # resname 1
+  "-\\s+",
+  "([A-Za-z0-9]+)\\s+",   # chain 2
+  "(-?\\d+)\\s+",         # index 2
+  "(-?\\d+)\\s+",         # resid 2
+  "([A-Za-z0-9]+)\\s+",   # resname 2
+  "-\\s+",
+  "([0-9]*\\.?[0-9]+)\\s*%"  # occupancy %
+)
+
+
+# read one contact_AB.dat file
+
+read_contact_file <- function(path, tcr, trial) {
+
+  if (!file.exists(path)) {
+    stop(
+      paste0(
+        "Missing file:\n",
+        path
+      )
+    )
+  }
+
+  x <- str_match(
+    readLines(path, warn = FALSE),
+    CONTACT_PATTERN
+  )
+
+  x <- x[
+    !is.na(x[, 1]),
+    ,
+    drop = FALSE
+  ]
+
+  if (nrow(x) == 0) {
+    stop(
+      paste0(
+        "No contacts parsed from:\n",
+        path
+      )
+    )
+  }
+
+  tibble(
+    TCR = as.character(tcr),
+    trial = as.character(trial),
+
+    chain1 = x[, 2],
+    resid1 = as.integer(x[, 4]),
+
+    chain2 = x[, 6],
+    resid2 = as.integer(x[, 8]),
+
+    occupancy = as.numeric(x[, 10]) / 100
+  )
+}
+
+
+# standardize contact pair order (no double counting)
+#
+# C/D = TCR chains, so place them first when possible.
+# Otherwise use deterministic chain/resid ordering.
+
+orient_contacts <- function(df) {
+
+  side1_tcr <- df$chain1 %in% c("C", "D")
+  side2_tcr <- df$chain2 %in% c("C", "D")
+
+  swap <- ifelse(
+    side2_tcr & !side1_tcr,
+    TRUE,
+    ifelse(
+      side1_tcr & !side2_tcr,
+      FALSE,
+      (
+        df$chain1 > df$chain2 |
+        (
+          df$chain1 == df$chain2 &
+          df$resid1 > df$resid2
+        )
+      )
+    )
+  )
+
+  df %>%
+    mutate(
+      contact_chain1 = if_else(
+        swap,
+        chain2,
+        chain1
+      ),
+
+      contact_resid1 = if_else(
+        swap,
+        resid2,
+        resid1
+      ),
+
+      contact_chain2 = if_else(
+        swap,
+        chain1,
+        chain2
+      ),
+
+      contact_resid2 = if_else(
+        swap,
+        resid1,
+        resid2
+      )
+    )
+}
+
+
+# set the chain-chain pairs
+
+CHAIN_PAIR_ORDER <- c(
+  "C-E",
+  "D-E",
+  "C-A",
+  "D-A",
+  "C-B",
+  "D-B"
+)
+
+
+add_chain_pair <- function(df) {
+
+  df %>%
+    mutate(
+      chain_pair = paste0(
+        contact_chain1,
+        "-",
+        contact_chain2
+      )
+    )
+}
+
+# read all contact files
+
+all_contacts <- list()
+i <- 1
+for (trial in TRIALS) {
+
+  trial_dir <- file.path(
+    INPUT_ROOT,
+    paste0(
+      "TCR_",
+      trial,
+      "_",
+      PREFIX,
+      "_contact"
+    )
+  )
+
+  if (!dir.exists(trial_dir)) {
+    stop(
+      paste0(
+        "Missing directory:\n",
+        trial_dir
+      )
+    )
+  }
+
+  cat(
+    "\nReading:",
+    trial_dir,
+    "\n"
+  )
+
+  for (tcr in TCRS) {
+
+    input_file <- file.path(
+      trial_dir,
+      paste0(
+        tcr,
+        "_",
+        trial,
+        "_contact_AB.dat"
+      )
+    )
+
+    # Prints exact input file so you can verify <prefix> changed
+    cat("  ", input_file, "\n")
+
+    all_contacts[[i]] <- read_contact_file(
+      input_file,
+      tcr,
+      trial
+    ) %>%
+      orient_contacts() %>%
+      add_chain_pair()
+    i <- i + 1
+  }
+}
+
+all_contacts <- bind_rows(
+  all_contacts
+)
+
+
+# COMBINE TRIALS AND PRODUCE CONTACT-COUNT TABLE
+
+for (threshold in OCC_THRESHOLDS) {
+
+  # 1. Threshold each trial BEFORE combining
+
+  retained <- all_contacts %>%
+    filter(
+      occupancy >= threshold
+    )
+
+
+  # 2. Collapse repeated residue-pair contacts across trials
+  
+  # Contact identity: chain + resid / chain + resid
+  # Residue names are NOT used.
+  # Shared contact: mean occupancy across trials where it passed threshold
+  # Unique contact: original occupancy
+
+  combined_contacts <- retained %>%
+    group_by(
+      TCR,
+      contact_chain1,
+      contact_resid1,
+      contact_chain2,
+      contact_resid2,
+      chain_pair
+    ) %>%
+    summarise(
+      occupancy = mean(
+        occupancy
+      ),
+      .groups = "drop"
+    )
+
+
+# 3. count unique contacts by chain-chain pair
+
+contact_counts <- combined_contacts %>%
+
+  # Keep all chain-cahin pairs
+  filter(
+    chain_pair %in% CHAIN_PAIR_ORDER
+  ) %>%
+
+  count(
+    TCR,
+    chain_pair,
+    name = "n_contacts"
+  ) %>%
+
+  # Explicitly create every TCR x chain-pair combination.
+
+  complete(
+    TCR = TCRS,
+    chain_pair = CHAIN_PAIR_ORDER,
+    fill = list(
+      n_contacts = 0
+    )
+  ) %>%
+
+  # Force column order
+  mutate(
+    chain_pair = factor(
+      chain_pair,
+      levels = CHAIN_PAIR_ORDER
+    )
+  ) %>%
+
+  arrange(
+    TCR,
+    chain_pair
+  ) %>%
+
+  pivot_wider(
+    names_from = chain_pair,
+    values_from = n_contacts,
+    values_fill = 0,
+    names_expand = TRUE
+  )
+
+
+# 4. set column order
+
+contact_counts <- contact_counts %>%
+  select(
+    TCR,
+    `C-E`,
+    `D-E`,
+    `C-A`,
+    `D-A`,
+    `C-B`,
+    `D-B`
+
+  )
+
+
+# 5. add total column
+
+contact_counts <- contact_counts %>%
+  mutate(
+    Total =
+      `C-E` +
+      `D-E` +
+      `C-A` +
+      `D-A` +
+      `C-B` +
+      `D-B`
+  )
+
+
+  # 6. save contact files
+
+  threshold_percent <- round(
+    threshold * 100
+  )
+
+  output_file <- file.path(
+    OUTPUT_DIR,
+    paste0(
+      PREFIX,
+      "_chain_pair_contact_counts_",
+      threshold_percent,
+      "pct.csv"
+    )
+  )
+
+  write_csv(contact_counts, output_file)
+
+
+  # Display
+  cat("threshold:", threshold_percent, "%\n")
+  cat("output:", output_file, "\n")
+  print(contact_counts)
+}
+```
+

@@ -1,0 +1,61 @@
+```{r}
+# Load required libraries
+library(dplyr)
+library(tidyr)
+
+# 1. CONFIGURATION
+data_dir <- "/Users/julianasteier/Desktop/TCR_Project/new_disulf/trial1/DI_correlation/correlation_50pct/"                  # Name of your results directory
+suffixes <- sprintf("%02d", 6:16)             # Generates character vector: "06", "07", ..., "16"
+
+# MANUALLY UPDATE YOUR THRESHOLDS HERE (Decimals work perfectly now!)
+thresholds <- c(0.6, 0.7, 0.725, 0.75, 0.775, 0.8, 0.825, 0.85, 0.875, 0.9, 0.925, 0.95, 0.975, 1.0)
+
+# FIX: Convert thresholds to string headers safely, keeping 2 decimal places max where needed
+col_headers <- format(thresholds, trim = TRUE, drop0trailing = TRUE)
+
+# 2. PROCESS FILES DYNAMICALLY
+results_list <- lapply(suffixes, function(s) {
+  
+  file_name <- paste0(s, "_3_allconnect.csv")
+  file_path <- file.path(data_dir, file_name)
+  
+  # Initialize row template with 0s
+  row_data <- as.list(rep(0, length(thresholds)))
+  names(row_data) <- col_headers
+  row_data$TCR <- s
+  
+  row_df <- data.frame(row_data, check.names = FALSE)
+  
+  if (file.exists(file_path)) {
+    df <- read.csv(file_path, header = TRUE, stringsAsFactors = FALSE)
+    
+    if ("Corr" %in% colnames(df) && nrow(df) > 0) {
+      
+      # Loop through the numeric thresholds directly
+      for (i in seq_along(thresholds)) {
+        thresh <- thresholds[i]
+        col_label <- col_headers[i] # Match the exact column name string
+        
+        # Calculate contacts and assign using the exact matched label
+        row_df[1, col_label] <- sum(df$Corr >= thresh, na.rm = TRUE)
+      }
+      
+    } else {
+      cat("Warning: 'Corr' column missing or file is empty for TCR:", s, "\n")
+    }
+  } else {
+    cat("Notice: File not found for TCR:", s, "(Looked for:", file_path, ")\n")
+  }
+  
+  row_df <- row_df[, c("TCR", col_headers)]
+  return(row_df)
+})
+
+# 3. COMBINE ALL ROWS INTO THE FINAL SUMMARY TABLE
+summary_table <- do.call(rbind, results_list)
+
+# 4. VIEW AND EXPORT DATA
+print(summary_table)
+write.csv(summary_table, "tcr_correlation_threshold_counts.csv", row.names = FALSE)
+```
+
