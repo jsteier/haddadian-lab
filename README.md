@@ -211,7 +211,7 @@ concatenates every TCR's reweighted summary, per-residue decomposition, and QC r
 `results/combined/`.
 
 Before the first run, set `midway.account`, `midway.partition`, `midway.env_path`,
-`charmm.files`, and the `paths.*` roots in `trials/<trial>/config.yaml` — the committed trial
+`charmm.files`, and the `paths.*` roots in `trials/trial1/config.yaml` — the committed trial
 ships with `<placeholder>` values.
 
 ---
