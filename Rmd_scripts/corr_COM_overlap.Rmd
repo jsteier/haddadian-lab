@@ -5,7 +5,7 @@ library(stringr)
 library(purrr)
 library(tibble)
 
-input_file <- "/Users/julianasteier/Downloads/correlation_com_contact_giant_sheet.csv"
+input_file <- "/full/path/to/correlation_com_contact_giant_sheet.csv"
 
 raw <- readr::read_csv(
   input_file,

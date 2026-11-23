@@ -41,15 +41,15 @@ trials <- c(3)
 frames <- 6000
 
 # Input: directory holding <suffix>_<trial>_<input_file> files.
-input_dir  <- "/full/path/to/heavy_TCR_contact/"
+input_dir  <- "/full/path/to/TCR_Project/namd_300ns_data/heavy_TCR_contact/"
 input_file <- "contact_AB.dat"
 
 # Output: directory for the CSV tables, and the contact-time cutoffs to write.
-output_dir <- "/full/path/to/contact_tables/TCR_heavy_contact_table/"
+output_dir <- "/full/path/to/TCR_Project/namd_300ns_contact_table/TCR_heavy_contact_table/"
 cutoffs    <- c(40, 50, 60, 70, 75, 80)
 
 # Helper scripts providing load_data_time() and shape_data_time().
-helper_dir <- "/full/path/to/plot_many_trials_tutorial/"
+helper_dir <- "/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/"
 
 # Optional CDR range table. Set to NA to skip.
 cdr_ranges_csv <- file.path(helper_dir, "CDR_ranges.csv")

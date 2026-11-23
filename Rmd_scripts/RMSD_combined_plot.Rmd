@@ -12,7 +12,7 @@ library(ggplot2)
 ```
 
 ```{r paths}
-input_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/RMSD/RMSD_chains/"
+input_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/RMSD/RMSD_chains/"
 
 output_plot <- file.path(input_dir, "./graphs/chains_A_TCR_RMSD_plot.png")
 ```
