@@ -71,7 +71,7 @@ and per-residue contact totals.
 
 | Script | Contact criterion |
 |--------|-------------------|
-| `fResPair.tcl` | Cα–Cα proximity within a cutoff *(original upstream script — not authored here)* |
+| `fResPair.tcl` | Any atoms of the two selections as supplied *(original upstream script — not authored here)* |
 | `fHeavyResPair.tcl` | Nearest heavy-atom residue pairs within a cutoff |
 | `fPolarResPair.tcl` | N/O/S-to-N/O/S pairs within a cutoff (CHARMM/NAMD atom names) |
 | `fhbondResPair.tcl` | Hydrogen bonds by distance **and** donor–H–acceptor angle |
@@ -83,7 +83,9 @@ fHeavyResPair "06_3_heavy" "(chain A or chain B)" "chain E" 4.5 0 5999
 ```
 
 Outputs: `<prefix>_contact_all.dat`, `<prefix>_contact_AB.dat`, `<prefix>_contact_A.dat`,
-`<prefix>_contact_B.dat`.
+`<prefix>_contact_B.dat`. See
+[`TCR_contact_analysis/README.md`](TCR_contact_analysis/README.md) for per-script arguments, the
+atom sets used by each criterion, and known issues.
 
 ### RMSD — `RMSD/`
 
