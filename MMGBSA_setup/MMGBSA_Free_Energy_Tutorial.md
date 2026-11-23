@@ -50,7 +50,7 @@ MMGBSA_base_dir
 │     └── aggregate.sbatch
 │
 └── trials/
-      └── <trial_name>/
+      └── trial1/
             ├── config.yaml
             ├── cdr_ranges.csv
             ├── input/
@@ -64,14 +64,14 @@ MMGBSA_base_dir
             └── results/              # created by steps 6–8
 ```
 
-> The example commands in steps 2–9 are written from inside `MMGBSA_base_dir`.
-> Assume `<trial_name>` is the name of your desired trial.
+> The example commands in steps 2–9 are written from inside `MMGBSA_base_dir`, and use `trial1` as
+> the trial name throughout. Substitute the name of your own trial directory.
 
 ---
 
 ## 2. Stage the trial inputs
 
-Every trial requires the following inputs in your `trials/<trial_name>/input/` directory:
+Every trial requires the following inputs in your `trials/trial1/input/` directory:
 
 - GaMD production log files → `input/logs/<tcr>_1/*.log`
 - A single concatenated trajectory (`.dcd`) → `input/dcds/`
@@ -81,7 +81,7 @@ Every trial requires the following inputs in your `trials/<trial_name>/input/` d
 
 ## 3. Update the configuration
 
-Inside the `trials/<trial_name>/` directory, `config.yaml` lets you update the parameters for
+Inside the `trials/trial1/` directory, `config.yaml` lets you update the parameters for
 MM/GBSA as well as the partition and paths specific to your setup. This should be the only file you
 need to edit for a new trial.
 
@@ -111,7 +111,7 @@ Since the calculation runs in AMBER, the CHARMM files are converted first.
 
 ```bash
 python scripts/build_amber_topologies.py \
-    --config trials/<trial_name>/config.yaml \
+    --config trials/trial1/config.yaml \
     --tcr 06
 ```
 
@@ -126,7 +126,7 @@ This corrects for the boost potential added by GaMD.
 
 ```bash
 python scripts/prepare_tcr.py \
-    --config trials/<trial_name>/config.yaml \
+    --config trials/trial1/config.yaml \
     --tcr 06
 ```
 
@@ -140,7 +140,7 @@ Before running the full calculations, you can check that all required input file
 created:
 
 ```bash
-bash bin/preflight_trial.sh <trial_name>
+bash bin/preflight_trial.sh trial1
 ```
 
 ---
@@ -148,7 +148,7 @@ bash bin/preflight_trial.sh <trial_name>
 ## 8. Submit the trial
 
 ```bash
-bash bin/submit_trial.sh <trial_name>
+bash bin/submit_trial.sh trial1
 ```
 
 This submits two jobs:
@@ -158,8 +158,8 @@ This submits two jobs:
 2. **An aggregate job**, dependent on the array, which concatenates every TCR's reweighted results
    and QC records into a single set of tables.
 
-When the run completes, per-TCR results are in `trials/<trial_name>/results/TCR_<tcr>/` and the
-combined tables are in `trials/<trial_name>/results/combined/`.
+When the run completes, per-TCR results are in `trials/trial1/results/TCR_<tcr>/` and the
+combined tables are in `trials/trial1/results/combined/`.
 
 ---
 
@@ -169,7 +169,7 @@ If you see that your results have not been successfully reweighted, run:
 
 ```bash
 python scripts/reweight_full_final_results.py \
-    --trial trials/<trial_name> \
+    --trial trials/trial1 \
     --tcr 06
 ```
 
