@@ -308,6 +308,11 @@ The MM/GBSA Python environment is fully specified in
 - `TCR_contact_analysis/fResPair.tcl` is an upstream community script; it is **not** original work
   of this lab. The `fHeavyResPair`, `fPolarResPair`, `fhbondResPair`, and `fsaltbr` scripts are
   adaptations built on its mechanism.
+- The `FEL/scripts/PyReweighting-2D-*.py` scripts are modified versions of **PyReweighting** from
+  the **Miao Lab** ([github.com/MiaoLab20/pyreweighting](https://github.com/MiaoLab20/pyreweighting)),
+  copyright 2014–2019 Yinglong Miao and William Sinko. Their licence requires citing Miao *et al.*
+  (2014), *J. Chem. Theory Comput.* **10**(7): 2677–2689 — see
+  [`FEL/README.md`](FEL/README.md#attribution).
 - The `dynetan/` scripts are modifications of the Dynamical Network Analysis package from the
   **Theoretical and Computational Biophysics Group**, University of Illinois
   ([ks.uiuc.edu](http://www.ks.uiuc.edu)). All calculations and functionality remain as originally
