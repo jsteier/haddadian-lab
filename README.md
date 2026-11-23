@@ -154,7 +154,9 @@ MMGBSA_base_dir/
 ├── scripts/
 │   ├── build_amber_topologies.py  # CHARMM/NAMD PSF → CHAMBER prmtop (complex/receptor/ligand)
 │   ├── prepare_tcr.py             # Frame selection, interface discovery, GaMD weights
+│   ├── run_one_tcr.sh             # Per-TCR driver: prepare → MMPBSA.py → reweight
 │   ├── reweight_full_final_results.py
+│   ├── aggregate_trial.py         # Concatenate per-TCR reweighted results + QC
 │   ├── validate_trial.py          # Required-path and CDR-table checks
 │   └── config_get.py              # Config lookup helper for shell/Slurm
 ├── slurm/
@@ -198,6 +200,12 @@ bash bin/preflight_trial.sh trial1
 ```bash
 bash bin/submit_trial.sh trial1
 ```
+
+`submit_trial.sh` sizes a Slurm array from the `tcrs` list and submits one task per clonotype,
+each running `scripts/run_one_tcr.sh` (prepare → full-chain MM/GBSA → interface decomposition →
+GaMD reweighting). A dependent aggregation job then runs `scripts/aggregate_trial.py`, which
+concatenates every TCR's reweighted summary, per-residue decomposition, and QC record into
+`results/combined/`.
 
 Before the first run, set `midway.account`, `midway.partition`, `midway.env_path`,
 `charmm.files`, and the `paths.*` roots in `trials/<trial>/config.yaml` — the committed trial
