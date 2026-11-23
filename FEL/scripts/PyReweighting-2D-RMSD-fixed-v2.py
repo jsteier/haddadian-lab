@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
 
 """
-PyReweighting-2D-RMSD-fixed.py
+PyReweighting-2D-RMSD-fixed-v2.py
 
 Clean 2D GaMD free-energy reweighting script for interface RMSD vs COM.
+
+Modified from PyReweighting by the Miao Lab:
+    https://github.com/MiaoLab20/pyreweighting
+Copyright 2014-2019 Yinglong Miao and William Sinko. The upstream licence
+permits modification subject to citing:
+
+    Miao Y, Sinko W, Pierce L, Bucher D, Walker RC, McCammon JA (2014)
+    Improved reweighting of accelerated molecular dynamics simulations for
+    free energy calculation. J Chem Theory Comput 10(7): 2677-2689.
 
 Main fixes:
 1. Correct dV_mat construction for cumulant expansion.
