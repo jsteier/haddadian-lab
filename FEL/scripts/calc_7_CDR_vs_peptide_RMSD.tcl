@@ -44,7 +44,7 @@ set molid [molinfo top]
 
 # Root of the FEL project created by setup_FEL_directories.sh.
 # Replace this with the actual absolute path.
-set fel_root "/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial1/FEL/"
+set fel_root "/full/path/to/FEL/"
 
 # Analyze every frame. If changed, the GaMD weight file must be subsampled with
 # exactly the same frame selection and frame order.

@@ -63,7 +63,7 @@
 # -----------------------------------------------------------------------------
 
 # Root of the existing FEL project.
-set fel_root "/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial1/FEL/"
+set fel_root "/full/path/to/FEL/"
 
 # Current FEL trial.
 set trial_id "1"

@@ -17,7 +17,7 @@ TRIAL="${1:-1}"
 TCR="${2:-06}"
 EMAX=40
 
-FEL_ROOT="/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial${TRIAL}/FEL"
+FEL_ROOT="/full/path/to/analysis/trial${TRIAL}/FEL"
 RESULTS_DIR="${FEL_ROOT}/systems/${TCR}_${TRIAL}/results/Crossing_Angle_vs_TCR_pMHC_COM"
 
 INPUT_XVG="${RESULTS_DIR}/${TCR}_${TRIAL}_Crossing_Angle_vs_TCR_pMHC_COM_FES_CE2.xvg"
