@@ -1,0 +1,12 @@
+# GitHub Linguist overrides
+#
+# Linguist classifies .Rmd as "RMarkdown", which it types as prose. Prose
+# languages are excluded from a repository's language statistics, so these
+# notebooks were not counted at all. They are R analysis code, so classify
+# them as R and make them detectable.
+*.Rmd linguist-language=R linguist-detectable=true
+*.rmd linguist-language=R linguist-detectable=true
+
+# NOTE: line-ending normalization is deliberately not configured here.
+# TCR_contact_analysis/fResPair.tcl and fhbondResPair.tcl are uniformly CRLF
+# as received from upstream; adding `text=auto` would rewrite both in full.
