@@ -4,11 +4,11 @@ reweight_full_final_results.py
 
 Create a GaMD-reweighted FINAL_RESULTS-style MMGBSA or MMPBSA report from:
 
-  trials/<trial_name>/results/TCR_XX/raw/full_chain_frame_energies.csv
-  trials/<trial_name>/results/TCR_XX/prepared/selected_frame_weights.csv
+  trials/trial1/results/TCR_XX/raw/full_chain_frame_energies.csv
+  trials/trial1/results/TCR_XX/prepared/selected_frame_weights.csv
 
 Outputs go to:
-  trials/<trial_name>/results/TCR_XX/reweighted/
+  trials/trial1/results/TCR_XX/reweighted/
 
 Usage from the base MMPBSA project directory:
 
@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 
-DEFAULT_TRIAL = Path("trials/<trial_name>")
+DEFAULT_TRIAL = Path("trials/trial1")
 TCRS = [f"{i:02d}" for i in range(6, 17)]
 
 ENERGY_REL = Path("raw/full_chain_frame_energies.csv")
@@ -623,7 +623,7 @@ def main():
     parser.add_argument(
         "--trial",
         default=str(DEFAULT_TRIAL),
-        help="Default: trials/di_colvars_trial1",
+        help="Default: trials/trial1",
     )
 
     group = parser.add_mutually_exclusive_group(required=True)
