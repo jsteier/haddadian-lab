@@ -37,6 +37,7 @@ All scripts assume a consistent five-chain TCR–pMHC architecture:
 
 | Stage | Engine | Description |
 |-------|--------|-------------|
+| Structure generation | AlphaFold 3 | Two seeds generated per TCR; the highest-confidence structure is carried forward |
 | Minimization → equilibration | NAMD | Standard relaxation of the solvated complex |
 | NPT equilibration | NAMD | Two sequential NPT stages |
 | Production | GaMD | 200 ns Gaussian-accelerated MD, multiple independent trials per clonotype |
