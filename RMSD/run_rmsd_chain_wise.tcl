@@ -1,4 +1,4 @@
-# chain_rmsd_loaded_aligned.tcl
+# run_rmsd_chain_wise.tcl
 # Computes chain-specific RMSD for already-loaded, already-aligned TCR-pMHC trajectories.
 # Outputs:
 #   ${TCR_NUM}_${trial}_${chain}_rmsd.dat
@@ -11,7 +11,7 @@
 
 # User settings
 # Change trial number here
-set trial 3
+set trial 1
 
 # Assumes loaded molecules are in this TCR order
 set tcr_list {06 07 08 09 10 11 12 13 14 15 16}
