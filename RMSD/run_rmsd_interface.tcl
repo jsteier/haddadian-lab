@@ -1,7 +1,8 @@
 # run_rmsd_interface.tcl
 # Computes RMSD of the fixed frame-0 TCR-pMHC interface
 # for already-loaded, already-unwrapped, already-backbone-aligned trajectories.
-#
+# TCR and trial specific, selected residues are determined apriori to RMSD calculations
+
 # Correct chain definitions:
 #   MHC = chains A,B
 #   TCR = chains C,D
