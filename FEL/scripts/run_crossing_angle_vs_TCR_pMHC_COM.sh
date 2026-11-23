@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# run_crossing_angle_vs_TCR_pMHC_COM_FEL.sh
+# run_crossing_angle_vs_TCR_pMHC_COM.sh
 #
 # Builds the NEW 2D GaMD free-energy landscapes AFTER the VMD Tcl script has
 # already created the two-column coordinate files.
@@ -35,10 +35,10 @@
 # Usage from FEL/scripts:
 #
 #   # Run all 11 TCRs for trial 1
-#   bash run_crossing_angle_vs_TCR_pMHC_COM_FEL.sh 1
+#   bash run_crossing_angle_vs_TCR_pMHC_COM.sh 1
 #
 #   # Run only TCR 06 for trial 1
-#   bash run_crossing_angle_vs_TCR_pMHC_COM_FEL.sh 1 06
+#   bash run_crossing_angle_vs_TCR_pMHC_COM.sh 1 06
 #
 # =============================================================================
 
