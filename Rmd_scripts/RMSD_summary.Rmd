@@ -15,7 +15,7 @@ trial <- 1
 
 # Set this to the folder that contains:
 # RMSD_total, RMSD_chains, RMSD_interface
-base_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/RMSD/"
+base_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/RMSD/"
 
 total_dir <- file.path(base_dir, "RMSD_total")
 chains_dir <- file.path(base_dir, "RMSD_chains")
