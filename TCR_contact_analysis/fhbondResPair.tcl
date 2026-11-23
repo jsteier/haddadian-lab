@@ -1,25 +1,38 @@
-# trajectory analysis
-# optional parameters: start and endframe in the trajectory
-# frames are numbered from 0
-# usage: fResPair "sel1" "sel2" cutoff <startframe <endframe>>
+# fhbondResPair.tcl
+#
+# Hydrogen-bond residue-pair analysis over a trajectory.
+# Adapted from fResPair.tcl; output format matches the other contact scripts.
+#
+# A residue pair is counted in a frame when `measure hbonds` reports a hydrogen
+# bond between them within the given distance cutoff and donor-H-acceptor angle
+# cutoff. Both directions are measured (sel1 -> sel2 and sel2 -> sel1), so
+# donors and acceptors on either side are captured.
+#
+# NOTE: this procedure is named fHbondResPair, NOT fResPair. It takes an extra
+# `angle` argument that fResPair does not, and naming it separately means this
+# file and fResPair.tcl can be sourced into the same VMD session safely.
+#
+# usage:
+#   fHbondResPair <prefix> "sel1" "sel2" cutoff angle <startframe <endframe>>
+#
+# frames are numbered from 0; startframe and endframe are inclusive and
+# optional, and default to the full loaded trajectory.
 #
 # example:
-# fResPair "protein" "resname CL" 3 0 0
-# find all CL residues within 3A of protein in first frame
-# example2:
-# fResPair "protein" "resname CL" 3 10 20
-# analogous, only perform analysis from frames 11 to 21
+#   source fhbondResPair.tcl
+#   fHbondResPair "06_1_hbond" "(chain C or chain D)" \
+#       "(chain A or chain B or chain E)" 3.5 30 0 3999
 #
 # prints output to 4 files:
-# contact_all.dat
+# <prefix>_contact_all.dat
 # 1 line per contact and frame
 # frame number, contacting residues, minimal distance
-# contactAB.dat
+# <prefix>_contact_AB.dat
 # 1 line per residue pair
 # contacting residues, number of frames
 # when these residues were in contact and percentage of
 # the analyzed trajectory
-# contactA.dat, contactB.dat
+# <prefix>_contact_A.dat, <prefix>_contact_B.dat
 # 1 line per residue
 # total number of contacts for each residue + percentage
 # percentage values: 1 residue is expected to have max.
@@ -38,17 +51,19 @@
 # contactB.dat 10 CL - 200% (2 contact(s))
 #
 
-proc fResPair { file_name sel1 sel2 cutoff angle args} {
+proc fHbondResPair { file_name sel1 sel2 cutoff angle args} {
   # get index of the last frame
   set numframes [expr {[molinfo top get numframes]}]
   puts "total number of frames: $numframes"
+  # frames are numbered from 0, so the last valid frame index is numframes - 1
+  set lastframe [expr {$numframes - 1}]
   if {[llength $args] == 0} {
     set startframe 0
-    set endframe $numframes
+    set endframe $lastframe
   }
   if {[llength $args] == 1} {
     set startframe [lindex $args 0]
-    set endframe $numframes
+    set endframe $lastframe
     if {$startframe < 0} {
       puts "illegal value of startframe, changing to 0"
       set startframe 0
@@ -61,12 +76,12 @@ proc fResPair { file_name sel1 sel2 cutoff angle args} {
       puts "illegal value of startframe, changing to 0"
       set startframe 0
     }
-    if {$endframe > $numframes} {
-      puts "illegal value of endframe, changing to $numframes"
-      set startframe 0
+    if {$endframe > $lastframe} {
+      puts "illegal value of endframe, changing to $lastframe"
+      set endframe $lastframe
     }
   }
-  set totframes [expr $endframe - $startframe + 1]
+  set totframes [expr {$endframe - $startframe + 1}]
   puts "analysis will be performed on $totframes frame(s) ($startframe to $endframe)"
 
 
