@@ -5,7 +5,7 @@
 #     Set the trial number below
 
 # Command-line usage:
-#     vmd -dispdev text -e DI_restraint_colvars.tcl \
+#     vmd -dispdev text -e restraint_COM_group_colvars.tcl \
 #         -args <prefix> C <sel> D <sel2>
 
 # The actual structure name is automatically interpreted as:
@@ -83,7 +83,7 @@ if {[llength $user_args] != 5} {
 
     puts "ERROR: Incorrect number of arguments."
     puts "Usage:"
-    puts "vmd -dispdev text -e DI_restraint_colvars.tcl \\"
+    puts "vmd -dispdev text -e restraint_COM_group_colvars.tcl \\"
     puts "    -args <prefix> C <sel> D <sel2>"
     puts "Examples:"
     puts "    -args 06 C 222 D 263"
