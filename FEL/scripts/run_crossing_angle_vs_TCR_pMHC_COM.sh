@@ -79,7 +79,7 @@ WRAP_WARNING_DEG=170
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-FEL_ROOT="/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial${TRIAL}/FEL"
+FEL_ROOT="/full/path/to/analysis/trial${TRIAL}/FEL"
 
 PYREWEIGHT="${SCRIPT_DIR}/PyReweighting-2D-RMSD-fixed-v2.py"
 

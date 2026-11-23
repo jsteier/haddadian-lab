@@ -95,14 +95,33 @@ scripts operate on all 11 systems already loaded in VMD, in order `06`→`16`.
 | `gamd_reweight.sh` | Each consecutive GaMD log restarts its local `STEP` counter at 0. Logs must be supplied in the same chronological order as the DCD segments. |
 | `gamd_reweight_4000frames.sh` | Same, but stops after collecting exactly 4,000 frame-matched records. |
 
-Both write `systems/<TCR>_<trial>/inputs/weights.dat`.
+Both write `systems/<TCR>_<trial>/inputs/weights.dat`, and take the logs as trailing arguments in
+chronological order:
+
+```bash
+bash gamd_reweight.sh <FEL root> <TCR> <trial> <first local DCD step> <saved step interval> <log> [log ...]
+```
+
+For the 200 ns / 4000-frame trajectories, the step arguments are `25000` and `25000`.
 
 ### Landscape generation
 
-The five `run_*.sh` drivers all take the same three arguments:
+Four of the five drivers take the FEL root as their first argument:
 
 ```bash
-bash run_<name>.sh <FEL root> <TCR> <trial>
+bash run_7_CDR_vs_peptide_FEL.sh        <FEL root> <TCR> <trial>
+bash run_TCR_MHC_RMSD.sh                <FEL root> <TCR> <trial>
+bash run_TCR_vs_Interface_RMSD.sh       <FEL root> <TCR> <trial>
+bash run_interface_RMSD_vs_TCR_MHC_COM.sh <FEL root> <TCR> <trial>
+```
+
+`run_crossing_angle_vs_TCR_pMHC_COM.sh` is the exception. It takes `<trial>` and an optional TCR,
+defaulting to all 11, and reads its project root from the `FEL_ROOT` placeholder near the top of the
+file, which must be edited first:
+
+```bash
+bash run_crossing_angle_vs_TCR_pMHC_COM.sh 1        # all 11 TCRs
+bash run_crossing_angle_vs_TCR_pMHC_COM.sh 1 06     # one TCR
 ```
 
 Each driver checks that its coordinate file, `weights.dat`, the reweighting script, and the plotter
@@ -123,8 +142,8 @@ be changed without rerunning the reweighting.
 
 | Script | Purpose |
 |--------|---------|
-| `replot_emax_format.sh` | Crossing-angle × COM landscape with finite bins at `EMAX` shown red and only genuinely absent/NaN bins shown white |
-| `replot_interface_com.sh` | Same treatment for the interface-RMSD × COM landscape |
+| `replot_emax_format.sh` | Crossing-angle × COM landscape with finite bins at `EMAX` shown red and only genuinely absent/NaN bins shown white. Takes `<trial> [TCR]`, and reads the `FEL_ROOT` placeholder from the top of the file. |
+| `replot_interface_com.sh` | Same treatment for the interface-RMSD × COM landscape. Takes `[TCR] [trial]` — note the reversed order — and derives the FEL root from its own location, so it needs no editing. |
 
 ---
 
@@ -133,30 +152,30 @@ be changed without rerunning the reweighting.
 Create the project tree and populate `scripts/`:
 
 ```bash
-bash setup_FEL_directories.sh /scratch/path/to/FEL 1
+bash setup_FEL_directories.sh /full/path/to/FEL 1
 ```
 
-Extract coordinates for one system in VMD, then build its weights:
+Extract coordinates for one system in VMD, then build its weights from that system's GaMD logs:
 
 ```bash
-bash gamd_reweight.sh /scratch/path/to/FEL 06 1
+bash gamd_reweight.sh /full/path/to/FEL 06 1 25000 25000 /full/path/to/FEL/systems/06_1/inputs/gamd_logs/*.log
 ```
 
 Determine the shared axis ranges across the whole panel, and set them in the driver:
 
 ```bash
-python summarize_FEL_coordinate_ranges.py /scratch/path/to/FEL
+python summarize_FEL_coordinate_ranges.py /full/path/to/FEL
 ```
 
 Generate one landscape, then the rest of the panel:
 
 ```bash
-bash run_7_CDR_vs_peptide_FEL.sh /scratch/path/to/FEL 06 1
+bash run_7_CDR_vs_peptide_FEL.sh /full/path/to/FEL 06 1
 ```
 
 ```bash
 for tcr in 06 07 08 09 10 11 12 13 14 15 16; do
-    bash run_7_CDR_vs_peptide_FEL.sh /scratch/path/to/FEL "$tcr" 1
+    bash run_7_CDR_vs_peptide_FEL.sh /full/path/to/FEL "$tcr" 1
 done
 ```
 
@@ -190,6 +209,19 @@ repository, so that is what currently runs; the drivers handle its absence by de
 **Raw and smoothed figures are both kept.** The unsmoothed PyReweighting output is retained as
 `*_FES_CE2_raw.png` next to the smooth presentation figure `*_FES_CE2.png`.
 
-**`fel_root` in the CDR script is a local path.** `calc_7_CDR_vs_peptide_RMSD.tcl` ships with
-`fel_root` set to the author's scratch directory. Change it, along with `tcr_id`, `trial_id`, and
-`frame_step`, before sourcing it.
+**Paths are placeholders and must be set before use.** No script in this directory contains a real
+filesystem path. Every project root ships as `/full/path/to/FEL`, so each of the following must be
+edited before it will run:
+
+| File | Variable |
+|------|----------|
+| `calc_7_CDR_vs_peptide_RMSD.tcl` | `fel_root` (also `tcr_id`, `trial_id`, `frame_step`) |
+| `calc_TCR_vs_MHC_RMSD_all_11_loaded.tcl` | `fel_root` |
+| `calc_Full_TCR_RMSD_vs_Interface_RMSD_all_11.tcl` | `FEL_ROOT` |
+| `calc_Interface_RMSD_vs_TCR_MHC_Interface_COM_all_11.tcl` | `FEL_ROOT` |
+| `calc_global_crossing_angle_vs_TCR_pMHC_COM.tcl` | `fel_root` |
+| `run_crossing_angle_vs_TCR_pMHC_COM.sh` | `FEL_ROOT` |
+| `replot_emax_format.sh` | `FEL_ROOT` |
+
+The two shell scripts keep `${TRIAL}` inside their placeholder, so one edit serves every trial. The
+four drivers that take the root as an argument, and `replot_interface_com.sh`, need no editing.
