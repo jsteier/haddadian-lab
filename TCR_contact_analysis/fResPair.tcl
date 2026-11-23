@@ -1,14 +1,18 @@
 # trajectory analysis
 # optional parameters: start and endframe in the trajectory
-# frames are numbered from 0
-# usage: fResPair "sel1" "sel2" cutoff <startframe <endframe>>
+# frames are numbered from 0; startframe and endframe are inclusive and
+# default to the full loaded trajectory
+# usage: fResPair <prefix> "sel1" "sel2" cutoff <startframe <endframe>>
+#
+# no atom filtering is applied here; contacts are measured between whatever
+# the two selections contain. for Ca-Ca contacts, put "name CA" in both.
 #
 # example:
-# fResPair "protein" "resname CL" 3 0 0
+# fResPair "cl_f0" "protein" "resname CL" 3 0 0
 # find all CL residues within 3A of protein in first frame
 # example2:
-# fResPair "protein" "resname CL" 3 10 20
-# analogous, only perform analysis from frames 11 to 21
+# fResPair "cl_f10_20" "protein" "resname CL" 3 10 20
+# analogous, only perform analysis from frames 10 to 20
 #
 # prints output to 4 files:
 # contact_all.dat
@@ -42,13 +46,15 @@ proc fResPair { file_name sel1 sel2 cutoff args} {
   # get index of the last frame
   set numframes [expr {[molinfo top get numframes]}]
   puts "total number of frames: $numframes"
+  # frames are numbered from 0, so the last valid frame index is numframes - 1
+  set lastframe [expr {$numframes - 1}]
   if {[llength $args] == 0} {
     set startframe 0
-    set endframe $numframes
+    set endframe $lastframe
   }
   if {[llength $args] == 1} {
     set startframe [lindex $args 0]
-    set endframe $numframes
+    set endframe $lastframe
     if {$startframe < 0} {
       puts "illegal value of startframe, changing to 0"
       set startframe 0
@@ -61,12 +67,12 @@ proc fResPair { file_name sel1 sel2 cutoff args} {
       puts "illegal value of startframe, changing to 0"
       set startframe 0
     }
-    if {$endframe > $numframes} {
-      puts "illegal value of endframe, changing to $numframes"
-      set startframe 0
+    if {$endframe > $lastframe} {
+      puts "illegal value of endframe, changing to $lastframe"
+      set endframe $lastframe
     }
   }
-  set totframes [expr $endframe - $startframe + 1]
+  set totframes [expr {$endframe - $startframe + 1}]
   puts "analysis will be performed on $totframes frame(s) ($startframe to $endframe)"
 
 

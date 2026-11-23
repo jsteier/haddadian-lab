@@ -16,12 +16,12 @@ These have been adapted to measure contacts in CD4<sup>+</sup> TCR–pMHC system
 | `fResPair.tcl` | `fResPair` | Any atoms of the two selections, exactly as supplied |
 | `fHeavyResPair.tcl` | `fHeavyResPair` | Heavy atoms only — both selections are forced to `noh` |
 | `fPolarResPair.tcl` | `fPolarResPair` | Nitrogen, oxygen, and sulfur atoms only |
-| `fhbondResPair.tcl` | `fResPair` ⚠️ | Hydrogen bonds, by distance **and** donor–H–acceptor angle |
+| `fhbondResPair.tcl` | `fHbondResPair` | Hydrogen bonds, by distance **and** donor–H–acceptor angle |
 | `fsaltbr.tcl` | `fSaltBridge` | Charged side-chain atom pairs (acidic ↔ basic) |
 
-> ⚠️ Two procedure names do not match their filenames: `fsaltbr.tcl` defines `fSaltBridge`, and
-> `fhbondResPair.tcl` defines `fResPair` — the same name as `fResPair.tcl`. See
-> [Known issues](#known-issues).
+> Note that two procedure names differ from their filenames: `fsaltbr.tcl` defines `fSaltBridge`
+> and `fhbondResPair.tcl` defines `fHbondResPair`. All five procedures have distinct names, so the
+> scripts can be sourced into the same VMD session.
 
 All scripts operate on the **top** molecule (`molinfo top`), so load and select the trajectory you
 want before sourcing them.
@@ -74,12 +74,13 @@ OD1  OD2  OE1  OE2  OG  OG1  OH  SD  SG
 
 ```tcl
 source fhbondResPair.tcl
-fResPair "06_1_hbond" "(chain C or chain D)" "(chain A or chain B or chain E)" 3.5 30 0 3999
+fHbondResPair "06_1_hbond" "(chain C or chain D)" "(chain A or chain B or chain E)" 3.5 30 0 3999
 ```
 
-Note the **extra `angle` argument** between the cutoff and the frame range, and that the procedure
-is called `fResPair`. Hydrogen bonds are measured in both directions (sel1 → sel2 and sel2 → sel1)
-via `measure hbonds`, so donors and acceptors on either side are captured.
+Note the **extra `angle` argument** between the cutoff and the frame range — this is the
+donor–H–acceptor angle cutoff in degrees. Hydrogen bonds are measured in both directions
+(sel1 → sel2 and sel2 → sel1) via `measure hbonds`, so donors and acceptors on either side are
+captured.
 
 ### `fsaltbr.tcl` — salt bridges
 
@@ -141,23 +142,42 @@ the pMHC (`chain A or chain B or chain E`).
 
 ---
 
-## Known issues
+## Frame ranges
 
-These are inherited from the original script and are documented rather than fixed, so that output
-stays comparable with previously generated data.
+`startframe` and `endframe` are optional, inclusive, and zero-indexed. Omitting them analyzes the
+whole loaded trajectory:
 
-1. **Procedure name collision.** `fhbondResPair.tcl` defines a procedure called `fResPair`, the
-   same name used by `fResPair.tcl`. Sourcing both into one VMD session leaves whichever was
-   sourced last in effect, and the two take different arguments — the hydrogen-bond version expects
-   an extra `angle`. Calling the wrong one usually surfaces as an argument-count error, but with
-   enough positional arguments it can silently run the wrong analysis. Source only one per session,
-   or restart VMD between contact types.
+```tcl
+fHeavyResPair "06_3_heavy" "(chain A or chain B)" "chain E" 4.5          ;# all frames
+fHeavyResPair "06_3_heavy" "(chain A or chain B)" "chain E" 4.5 500      ;# frame 500 to the end
+fHeavyResPair "06_3_heavy" "(chain A or chain B)" "chain E" 4.5 500 1499 ;# frames 500-1499
+```
 
-2. **Default end frame is one past the last frame.** With no explicit `endframe`, `fResPair.tcl`
-   and `fhbondResPair.tcl` set `endframe` to `numframes` rather than `numframes - 1`. Pass an
-   explicit end frame (e.g. `0 3999` for a 4000-frame trajectory) to avoid this.
-   `fHeavyResPair.tcl`, `fPolarResPair.tcl`, and `fsaltbr.tcl` already clamp correctly.
+A negative `startframe` is clamped to 0 and an `endframe` past the end of the trajectory is clamped
+to the last frame; both print a notice.
 
-3. **Out-of-range `endframe` resets `startframe`.** In `fResPair.tcl` and `fhbondResPair.tcl`, an
-   `endframe` beyond the trajectory sets `startframe` to 0 instead of clamping `endframe`, so the
-   analyzed range silently becomes the whole trajectory. `fsaltbr.tcl` clamps as intended.
+### Changes from the original script
+
+`fResPair.tcl` and `fhbondResPair.tcl` carried three defects inherited from the upstream script.
+All three are now fixed, and the two files behave the same way as `fsaltbr.tcl`,
+`fHeavyResPair.tcl`, and `fPolarResPair.tcl`.
+
+1. **Procedure name collision.** `fhbondResPair.tcl` previously defined its procedure as
+   `fResPair` — the same name as `fResPair.tcl`, but with an extra `angle` argument. Sourcing both
+   into one VMD session left whichever was sourced last in effect. The hydrogen-bond procedure is
+   now `fHbondResPair`, so all five scripts can be sourced together.
+
+2. **Default end frame ran one frame past the end.** With no explicit `endframe`, both scripts set
+   it to `numframes` instead of `numframes - 1`. Since the frame loop is inclusive, a 4000-frame
+   trajectory was analyzed as frames 0–4000, and the `totframes` denominator used for occupancy
+   percentages became 4001.
+
+3. **An out-of-range `endframe` was not clamped.** Both scripts printed a notice saying the end
+   frame had been corrected, then set `startframe` to 0 and left `endframe` untouched. Passing
+   `10 99999` against a 4000-frame trajectory reported "changing to 4000" but actually ran frames
+   0–99999, with a `totframes` of 100000.
+
+**If you are comparing against previously generated data:** occupancy percentages in
+`_contact_AB.dat` were computed with a denominator one frame too large whenever `endframe` was
+omitted, so old values are understated by a factor of `numframes / (numframes + 1)`. Runs that
+passed an explicit, in-range `endframe` were unaffected by all three defects.
