@@ -1,0 +1,138 @@
+---
+title: "Filter COM Contact Files at 60 Percent"
+output: html_notebook
+---
+
+```{r setup}
+#install.packages("readr")
+library(readr)
+library(dplyr)
+library(stringr)
+library(purrr)
+```
+
+```{r}
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/namd_300ns_data/correlation_com_data/COM_pMHC_data/"
+
+total_frames <- 6000
+min_fraction <- 0.60
+min_frames <- total_frames * min_fraction
+
+output_dir <- file.path(input_dir, "filtered_60pct_contacts")
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+```{r}
+read_and_filter_contact_file <- function(file_path, min_frames = 3600) {
+  contact_cols <- c(
+    "chain_1",
+    "residue_index_1",
+    "residue_id_1",
+    "residue_name_1",
+    "dash_1",
+    "chain_2",
+    "residue_index_2",
+    "residue_id_2",
+    "residue_name_2",
+    "dash_2",
+    "percent_contact",
+    "percent_symbol",
+    "frames_raw",
+    "frame_label"
+  )
+
+  chain_name_map <- c(
+    "C" = "TCR_alpha",
+    "D" = "TCR_beta",
+    "A" = "MHC_alpha",
+    "B" = "MHC_beta",
+    "E" = "peptide",
+    "CP1" = "TCR_alpha",
+    "DP1" = "TCR_beta",
+    "AP1" = "MHC_alpha",
+    "BP1" = "MHC_beta",
+    "EP1" = "peptide"
+  )
+
+  contacts <- readr::read_table(
+    file = file_path,
+    col_names = contact_cols,
+    col_types = readr::cols(.default = readr::col_character()),
+    show_col_types = FALSE
+  )
+
+  contacts %>%
+    dplyr::mutate(
+      residue_index_1 = as.integer(residue_index_1),
+      residue_id_1 = as.integer(residue_id_1),
+      residue_index_2 = as.integer(residue_index_2),
+      residue_id_2 = as.integer(residue_id_2),
+      percent_contact = as.numeric(percent_contact),
+      frame_count = as.integer(stringr::str_extract(frames_raw, "\\d+")),
+      chain_name_1 = dplyr::recode(chain_1, !!!chain_name_map, .default = chain_1),
+      chain_name_2 = dplyr::recode(chain_2, !!!chain_name_map, .default = chain_2),
+      source_file = basename(file_path)
+    ) %>%
+    dplyr::filter(frame_count >= min_frames) %>%
+    dplyr::select(
+      chain_1,
+      residue_index_1,
+      residue_id_1,
+      residue_name_1,
+      chain_2,
+      residue_index_2,
+      residue_id_2,
+      residue_name_2,
+      percent_contact,
+      frame_count,
+      source_file
+    )
+}
+```
+
+```{r}
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+
+print(input_dir)
+print(output_dir)
+print(contact_files)
+
+filtered_summary <- map_dfr(contact_files, function(file_path) {
+  filtered_contacts <- read_and_filter_contact_file(
+    file_path = file_path,
+    min_frames = min_frames
+  )
+
+  output_name <- str_replace(basename(file_path), "\\.dat$", "_filtered_60pct.csv")
+  output_path <- file.path(output_dir, output_name)
+
+  write_csv(filtered_contacts, output_path)
+
+  tibble(
+    input_file = basename(file_path),
+    output_file = output_name,
+    contacts_kept = nrow(filtered_contacts)
+  )
+})
+
+filtered_summary
+```
+
+
+```{r}
+combined_filtered_contacts <- map_dfr(
+  contact_files,
+  read_and_filter_contact_file,
+  min_frames = min_frames
+)
+
+combined_output_path <- file.path(
+  output_dir,
+  "all_TCR_6_to_16_contacts_filtered_60pct.csv"
+)
+
+write_csv(combined_filtered_contacts, combined_output_path)
+
+combined_output_path
+```
+

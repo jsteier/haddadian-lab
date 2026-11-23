@@ -1,0 +1,735 @@
+---
+title: "TCR Correlated Contact Summary"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+
+# ============================================================
+# USER SETTINGS
+# ============================================================
+
+# Folder containing:
+# 06_1_allconnect.csv
+# 07_1_allconnect.csv
+# ...
+# 16_1_allconnect.csv
+data_dir <- "/Users/julianasteier/Desktop/TCR_Project/new_disulf/trial1/DI_correlation/correlation_80pct/"
+
+# Output folder
+output_dir <- file.path(data_dir, "correlation_80pct_contact_tables")
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# Include both Interface and Internal edges
+EDGE_TYPES_TO_KEEP <- c("Interface", "Internal")
+
+# TRUE keeps contacts within the same segment, such as TCRα–TCRα.
+# FALSE keeps only contacts between different segments.
+KEEP_SAME_SEGMENT_CONTACTS <- TRUE
+
+# Remove duplicated undirected edges if both i-j and j-i occur
+REMOVE_REVERSED_DUPLICATES <- TRUE
+
+# Normalization choices:
+# "within_contact_type" = divide each contact type by its own maximum
+#                         contact count across the 11 TCRs
+# "global"              = divide everything by one global maximum count
+# "within_tcr"          = divide each TCR by its own maximum contact count
+NORMALIZATION_SCOPE <- "within_contact_type"
+```
+
+```{r}
+tcr_map <- tibble(
+  tcr_num = sprintf("%02d", 6:16),
+  tcr = paste0("H", 6:16),
+  label = c(
+    "H6**", "H7", "H8", "H9**", "H10",
+    "H11*", "H12**", "H13**", "H14*", "H15*", "H16*"
+  ),
+  efficacy = c(
+    "Effective",
+    "Ineffective",
+    "Ineffective",
+    "Effective",
+    "Ineffective",
+    "Mixed",
+    "Effective",
+    "Effective",
+    "Mixed",
+    "Mixed",
+    "Mixed"
+  )
+)
+
+tcr_map
+```
+
+```{r}
+# Segment IDs in the allconnect files
+segment_labels <- c(
+  "AP1" = "MHCα",
+  "BP1" = "MHCβ",
+  "CP1" = "TCRα",
+  "DP1" = "TCRβ",
+  "EP1" = "Peptide"
+)
+
+# Used to make the segment-pair direction consistent
+segment_order <- c(
+  "AP1" = 1,
+  "BP1" = 2,
+  "CP1" = 3,
+  "DP1" = 4,
+  "EP1" = 5
+)
+
+```
+
+```{r contact-type-definitions}
+contact_type_levels <- c(
+  "TCRα–Peptide",
+  "TCRβ–Peptide",
+  "TCRα–MHCα",
+  "TCRβ–MHCα",
+  "TCRα–MHCβ",
+  "TCRβ–MHCβ",
+  "MHCα–Peptide",
+  "MHCβ–Peptide"
+)
+
+# Canonical segment-pair mapping.
+# The segment pair is alphabetically ordered before this lookup,
+# so reversed i/j edges are handled automatically.
+contact_type_map <- c(
+  "AP1__CP1" = "TCRα–MHCα",
+  "AP1__DP1" = "TCRβ–MHCα",
+  "AP1__EP1" = "MHCα–Peptide",
+
+  "BP1__CP1" = "TCRα–MHCβ",
+  "BP1__DP1" = "TCRβ–MHCβ",
+  "BP1__EP1" = "MHCβ–Peptide",
+
+  "CP1__EP1" = "TCRα–Peptide",
+  "DP1__EP1" = "TCRβ–Peptide"
+)
+```
+
+```{r}
+files <- list.files(
+  data_dir,
+  pattern = "^[0-9]+_1_allconnect\\.csv$",
+  full.names = TRUE
+)
+
+if (length(files) == 0) {
+  stop(
+    "No files matching ##_3_allconnect.csv were found in:\n",
+    data_dir
+  )
+}
+
+files
+```
+
+```{r}
+extract_tcr_num <- function(file_path) {
+  number <- stringr::str_extract(basename(file_path), "^[0-9]+")
+
+  if (is.na(number)) {
+    stop("Could not extract TCR number from: ", file_path)
+  }
+
+  sprintf("%02d", as.integer(number))
+}
+
+
+read_allconnect_file <- function(file_path) {
+
+  df <- readr::read_csv(
+    file_path,
+    show_col_types = FALSE,
+    name_repair = "unique"
+  )
+
+  required_columns <- c(
+    "i", "iRes", "j", "jRes", "Corr", "EdgeType"
+  )
+
+  missing_columns <- setdiff(required_columns, names(df))
+
+  if (length(missing_columns) > 0) {
+    stop(
+      "Missing columns in ", basename(file_path), ": ",
+      paste(missing_columns, collapse = ", ")
+    )
+  }
+
+  tcr_num_now <- extract_tcr_num(file_path)
+
+  df %>%
+    dplyr::transmute(
+      tcr_num = tcr_num_now,
+      source_file = basename(file_path),
+
+      i = as.integer(i),
+      iRes = as.character(iRes),
+
+      j = as.integer(j),
+      jRes = as.character(jRes),
+
+      Corr = as.numeric(Corr),
+      EdgeType = stringr::str_trim(as.character(EdgeType)),
+
+      # Examples:
+      # Gln:9_AP1 -> AP1
+      # Ile:1_EP1 -> EP1
+      i_segment = stringr::str_extract(iRes, "[^_]+$"),
+      j_segment = stringr::str_extract(jRes, "[^_]+$")
+    )
+}
+
+
+all_edges <- purrr::map_dfr(files, read_allconnect_file)
+
+dplyr::glimpse(all_edges)
+```
+
+```{r}
+segments_found <- sort(
+  unique(c(all_edges$i_segment, all_edges$j_segment))
+)
+
+unknown_segments <- setdiff(
+  segments_found,
+  names(segment_labels)
+)
+
+cat("Segments found:\n")
+print(segments_found)
+
+if (length(unknown_segments) > 0) {
+  stop(
+    "Unrecognized segment IDs were found:\n",
+    paste(unknown_segments, collapse = ", "),
+    "\n\nUpdate segment_labels and segment_order."
+  )
+}
+```
+
+```{r}
+all_edges <- all_edges %>%
+  dplyr::filter(
+    EdgeType %in% EDGE_TYPES_TO_KEEP,
+    !is.na(Corr),
+    !is.na(i_segment),
+    !is.na(j_segment)
+  ) %>%
+  dplyr::mutate(
+    i_order = unname(segment_order[i_segment]),
+    j_order = unname(segment_order[j_segment]),
+
+    # Sort the segment pair so AP1-CP1 and CP1-AP1
+    # are treated as the same contact type.
+    first_segment = dplyr::if_else(
+      i_order <= j_order,
+      i_segment,
+      j_segment
+    ),
+
+    second_segment = dplyr::if_else(
+      i_order <= j_order,
+      j_segment,
+      i_segment
+    ),
+
+    contact_type = paste0(
+      unname(segment_labels[first_segment]),
+      "–",
+      unname(segment_labels[second_segment])
+    ),
+
+    # Canonical residue-pair key for undirected edges
+    residue_pair_first = pmin(iRes, jRes),
+    residue_pair_second = pmax(iRes, jRes),
+
+    residue_pair_key = paste(
+      residue_pair_first,
+      residue_pair_second,
+      sep = " || "
+    )
+  )
+
+if (!KEEP_SAME_SEGMENT_CONTACTS) {
+  all_edges <- all_edges %>%
+    dplyr::filter(i_segment != j_segment)
+}
+
+if (REMOVE_REVERSED_DUPLICATES) {
+  all_edges <- all_edges %>%
+    dplyr::arrange(tcr_num, residue_pair_key) %>%
+    dplyr::distinct(
+      tcr_num,
+      residue_pair_key,
+      .keep_all = TRUE
+    )
+}
+
+all_edges <- all_edges %>%
+  dplyr::mutate(
+    contact_type = factor(
+      contact_type,
+      levels = contact_type_levels
+    )
+  )
+
+all_edges %>%
+  dplyr::count(contact_type, sort = TRUE)
+```
+
+```{r classify-contact-types}
+classified_edges <- all_edges %>%
+  dplyr::filter(
+    EdgeType %in% EDGE_TYPES_TO_KEEP,
+    !is.na(Corr),
+    !is.na(i_segment),
+    !is.na(j_segment)
+  ) %>%
+  dplyr::mutate(
+    # Make the segment pair independent of i/j direction.
+    # AP1-CP1 and CP1-AP1 both become AP1__CP1.
+    pair_key = dplyr::if_else(
+      i_segment <= j_segment,
+      paste(i_segment, j_segment, sep = "__"),
+      paste(j_segment, i_segment, sep = "__")
+    ),
+
+    contact_type = unname(contact_type_map[pair_key]),
+
+    # Canonical node pair for duplicate detection
+    node_low = pmin(i, j),
+    node_high = pmax(i, j),
+    edge_key = paste(node_low, node_high, sep = "__")
+  )
+
+# Show segment pairs that are not among the eight desired contact types
+unmapped_pairs <- classified_edges %>%
+  dplyr::filter(is.na(contact_type)) %>%
+  dplyr::count(
+    i_segment,
+    j_segment,
+    pair_key,
+    EdgeType,
+    sort = TRUE
+  )
+
+cat("Pairs excluded because they are not one of the eight requested types:\n")
+print(unmapped_pairs)
+
+# Keep only the eight requested biological contact types
+all_edges_classified <- classified_edges %>%
+  dplyr::filter(!is.na(contact_type))
+
+# Remove reversed or repeated copies of the same edge
+if (REMOVE_REVERSED_DUPLICATES) {
+  all_edges_classified <- all_edges_classified %>%
+    dplyr::arrange(tcr_num, edge_key) %>%
+    dplyr::distinct(
+      tcr_num,
+      edge_key,
+      .keep_all = TRUE
+    )
+}
+
+all_edges_classified <- all_edges_classified %>%
+  dplyr::mutate(
+    contact_type = factor(
+      contact_type,
+      levels = contact_type_levels
+    )
+  )
+
+all_edges_classified %>%
+  dplyr::count(contact_type, sort = FALSE)
+
+```
+
+```{r summarize-contacts}
+contact_summary_long <- all_edges_classified %>%
+  dplyr::group_by(
+    tcr_num,
+    contact_type
+  ) %>%
+  dplyr::summarise(
+    n_contacts = dplyr::n(),
+    corr_sum = sum(Corr, na.rm = TRUE),
+    corr_mean = mean(Corr, na.rm = TRUE),
+    corr_sd = dplyr::if_else(
+      dplyr::n() > 1,
+      sd(Corr, na.rm = TRUE),
+      0
+    ),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    contact_type = as.character(contact_type)
+  ) %>%
+  tidyr::complete(
+    tcr_num = tcr_map$tcr_num,
+    contact_type = contact_type_levels,
+    fill = list(
+      n_contacts = 0L,
+      corr_sum = 0,
+      corr_mean = 0,
+      corr_sd = 0
+    )
+  ) %>%
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) %>%
+  dplyr::mutate(
+    contact_type = factor(
+      contact_type,
+      levels = contact_type_levels
+    ),
+    label = factor(
+      label,
+      levels = tcr_map$label
+    ),
+    efficacy = factor(
+      efficacy,
+      levels = c("Effective", "Mixed", "Ineffective")
+    )
+  ) %>%
+  dplyr::arrange(
+    factor(tcr_num, levels = tcr_map$tcr_num),
+    contact_type
+  )
+
+contact_summary_long
+```
+
+
+```{r summed-correlation-table}
+correlation_sum_table <- contact_summary_long %>%
+  dplyr::select(
+    tcr_num,
+    tcr,
+    label,
+    efficacy,
+    contact_type,
+    corr_sum
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = contact_type,
+    values_from = corr_sum,
+    values_fill = 0,
+    names_expand = TRUE
+  ) %>%
+  dplyr::arrange(
+    factor(tcr_num, levels = tcr_map$tcr_num)
+  )
+
+knitr::kable(
+  correlation_sum_table,
+  digits = 3,
+  caption = "Sum of correlation coefficients by TCR and contact type"
+)
+```
+
+```{r}
+if (NORMALIZATION_SCOPE == "within_contact_type") {
+
+  normalized_summary_long <- contact_summary_long %>%
+    dplyr::group_by(contact_type) %>%
+    dplyr::mutate(
+      max_contacts_reference = max(
+        n_contacts,
+        na.rm = TRUE
+      )
+    ) %>%
+    dplyr::ungroup()
+
+} else if (NORMALIZATION_SCOPE == "global") {
+
+  global_maximum <- max(
+    contact_summary_long$n_contacts,
+    na.rm = TRUE
+  )
+
+  normalized_summary_long <- contact_summary_long %>%
+    dplyr::mutate(
+      max_contacts_reference = global_maximum
+    )
+
+} else if (NORMALIZATION_SCOPE == "within_tcr") {
+
+  normalized_summary_long <- contact_summary_long %>%
+    dplyr::group_by(tcr_num) %>%
+    dplyr::mutate(
+      max_contacts_reference = max(
+        n_contacts,
+        na.rm = TRUE
+      )
+    ) %>%
+    dplyr::ungroup()
+
+} else {
+
+  stop(
+    "NORMALIZATION_SCOPE must be one of:\n",
+    "within_contact_type, global, or within_tcr"
+  )
+}
+
+
+normalized_summary_long <- normalized_summary_long %>%
+  dplyr::mutate(
+    normalized_corr_sum = dplyr::if_else(
+      max_contacts_reference > 0,
+      corr_sum / max_contacts_reference,
+      0
+    )
+  )
+```
+
+```{r}
+normalized_correlation_table <- normalized_summary_long %>%
+  dplyr::select(
+    tcr_num,
+    tcr,
+    label,
+    efficacy,
+    contact_type,
+    normalized_corr_sum
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = contact_type,
+    values_from = normalized_corr_sum,
+    values_fill = 0
+  ) %>%
+  dplyr::arrange(label)
+
+knitr::kable(
+  normalized_correlation_table,
+  digits = 4,
+  caption = paste(
+    "Normalized summed correlation coefficients:",
+    NORMALIZATION_SCOPE
+  )
+)
+```
+
+```{r}
+edge_type_summary <- all_edges %>%
+  dplyr::group_by(
+    tcr_num,
+    EdgeType,
+    contact_type
+  ) %>%
+  dplyr::summarise(
+    n_contacts = dplyr::n(),
+    corr_sum = sum(Corr, na.rm = TRUE),
+    corr_mean = mean(Corr, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) %>%
+  dplyr::arrange(
+    tcr_num,
+    EdgeType,
+    contact_type
+  )
+
+edge_type_summary
+```
+
+```{r}
+readr::write_csv(
+  all_edges,
+  file.path(
+    output_dir,
+    "all_TCR_classified_correlated_contacts.csv"
+  )
+)
+
+readr::write_csv(
+  contact_summary_long,
+  file.path(
+    output_dir,
+    "contact_correlation_summary_long.csv"
+  )
+)
+
+readr::write_csv(
+  contact_count_table,
+  file.path(
+    output_dir,
+    "contact_count_table.csv"
+  )
+)
+
+readr::write_csv(
+  correlation_sum_table,
+  file.path(
+    output_dir,
+    "correlation_sum_table.csv"
+  )
+)
+
+readr::write_csv(
+  normalized_summary_long,
+  file.path(
+    output_dir,
+    "normalized_correlation_summary_long.csv"
+  )
+)
+
+readr::write_csv(
+  normalized_correlation_table,
+  file.path(
+    output_dir,
+    "normalized_correlation_sum_table.csv"
+  )
+)
+
+readr::write_csv(
+  edge_type_summary,
+  file.path(
+    output_dir,
+    "correlation_summary_by_edge_type.csv"
+  )
+)
+
+cat(
+  "\nSaved output tables to:\n",
+  normalizePath(output_dir),
+  "\n"
+)
+
+list.files(output_dir)
+```
+```{r average-correlation-by-chain, message=FALSE, warning=FALSE}
+# ============================================================
+# Average correlation coefficient by TCR and chain pair
+# ============================================================
+
+average_correlation_long <- all_edges_classified %>%
+  dplyr::filter(
+    !is.na(contact_type),
+    !is.na(Corr)
+  ) %>%
+  dplyr::group_by(
+    tcr_num,
+    contact_type
+  ) %>%
+  dplyr::summarise(
+    n_contacts = dplyr::n(),
+    mean_corr = mean(Corr, na.rm = TRUE),
+    sd_corr = dplyr::if_else(
+      dplyr::n() > 1,
+      sd(Corr, na.rm = TRUE),
+      0
+    ),
+    min_corr = min(Corr, na.rm = TRUE),
+    max_corr = max(Corr, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    contact_type = as.character(contact_type)
+  ) %>%
+  tidyr::complete(
+    tcr_num = tcr_map$tcr_num,
+    contact_type = contact_type_levels,
+    fill = list(
+      n_contacts = 0L
+    )
+  ) %>%
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) %>%
+  dplyr::mutate(
+    contact_type = factor(
+      contact_type,
+      levels = contact_type_levels
+    ),
+    label = factor(
+      label,
+      levels = tcr_map$label
+    ),
+    efficacy = factor(
+      efficacy,
+      levels = c("Effective", "Mixed", "Ineffective")
+    )
+  ) %>%
+  dplyr::arrange(
+    factor(tcr_num, levels = tcr_map$tcr_num),
+    contact_type
+  )
+
+average_correlation_long
+```
+
+```{r average-correlation-wide-table}
+average_correlation_table <- average_correlation_long %>%
+  dplyr::select(
+    tcr_num,
+    tcr,
+    label,
+    efficacy,
+    contact_type,
+    mean_corr
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = contact_type,
+    values_from = mean_corr,
+    values_fill = NA_real_,
+    names_expand = TRUE
+  ) %>%
+  dplyr::arrange(
+    factor(tcr_num, levels = tcr_map$tcr_num)
+  )
+
+knitr::kable(
+  average_correlation_table,
+  digits = 4,
+  caption = "Average correlation coefficient by TCR and chain-contact type"
+)
+```
+
+```{r save-average-correlation-tables}
+readr::write_csv(
+  average_correlation_long,
+  file.path(
+    output_dir,
+    "average_correlation_by_TCR_and_chain_long.csv"
+  )
+)
+
+readr::write_csv(
+  average_correlation_table,
+  file.path(
+    output_dir,
+    "average_correlation_by_TCR_and_chain_table.csv"
+  )
+)
+
+cat(
+  "Saved average-correlation tables to:\n",
+  normalizePath(output_dir),
+  "\n"
+)
+```
+
+
+
+
+
+

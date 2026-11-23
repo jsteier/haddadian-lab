@@ -1,0 +1,964 @@
+---
+title: "Heavy Contact Chemical-Type Tables"
+output: html_notebook
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+```
+
+# ============================================================
+# 1. USER SETTINGS
+# ============================================================
+
+```{r settings}
+
+# ------------------------------------------------------------
+# INPUT / OUTPUT DIRECTORIES
+# ------------------------------------------------------------
+
+input_dir <- "/path/to/heavy_contact_files"
+
+output_dir <- "/path/to/output/contact_type_tables"
+
+
+# ------------------------------------------------------------
+# TCRs TO ANALYZE
+#
+# 11 original TCRs:
+# 6, 7, 8, ... 16
+# ------------------------------------------------------------
+
+tcrs <- 6:16
+
+
+# ------------------------------------------------------------
+# TRIALS TO USE
+#
+# Examples:
+#
+# One trial:
+# trials <- c(1)
+#
+# Two trials:
+# trials <- c(1, 2)
+#
+# Three trials:
+# trials <- c(1, 2, 3)
+# ------------------------------------------------------------
+
+trials <- c(1, 2)
+
+
+# ------------------------------------------------------------
+# OCCUPANCY THRESHOLDS
+# ------------------------------------------------------------
+
+thresholds <- c(40, 50, 60, 70, 80)
+
+
+# ------------------------------------------------------------
+# NUMBER OF FRAMES PER TRIAL
+#
+# Your current heavy-contact files contain 4000 frames.
+# ------------------------------------------------------------
+
+frames_per_trial <- 4000
+
+
+# ------------------------------------------------------------
+# INPUT FILE NAMING
+#
+# Current assumption:
+#
+#   6_1_heavy_contact_AB.dat
+#   6_2_heavy_contact_AB.dat
+#   7_1_heavy_contact_AB.dat
+#   ...
+#
+# Change ONLY this function if your names differ.
+# ------------------------------------------------------------
+
+make_input_filename <- function(tcr, trial) {
+  
+  paste0(
+    tcr,
+    "_",
+    trial,
+    "_heavy_contact_AB.dat"
+  )
+}
+
+
+# ------------------------------------------------------------
+# CREATE OUTPUT DIRECTORY
+# ------------------------------------------------------------
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+cat("Input directory :", input_dir, "\n")
+cat("Output directory:", output_dir, "\n")
+cat("TCRs            :", paste(tcrs, collapse = ", "), "\n")
+cat("Trials          :", paste(trials, collapse = ", "), "\n")
+cat("Thresholds      :", paste(thresholds, collapse = ", "), "\n")
+cat("Frames/trial    :", frames_per_trial, "\n")
+```
+
+# ============================================================
+# 2. RESIDUE CHEMISTRY DEFINITIONS
+# ============================================================
+
+```{r residue-definitions}
+
+# ------------------------------------------------------------
+# NONPOLAR RESIDUES
+#
+# Includes:
+#   Ala, Val, Leu, Ile, Met, Pro, Gly, Phe, Trp
+# ------------------------------------------------------------
+
+nonpolar_residues <- c(
+  "ALA",
+  "VAL",
+  "LEU",
+  "ILE",
+  "MET",
+  "PRO",
+  "GLY",
+  "PHE",
+  "TRP"
+)
+
+
+# ------------------------------------------------------------
+# POLAR / CHARGED RESIDUES
+#
+# Polar uncharged:
+#   Ser, Thr, Cys, Tyr, Asn, Gln
+#
+# Charged:
+#   Asp, Glu, Lys, Arg, His
+#
+# Multiple histidine/cysteine naming conventions are included
+# so this will work with CHARMM/NAMD-style structures.
+# ------------------------------------------------------------
+
+polar_charged_residues <- c(
+  
+  # Polar uncharged
+  "SER",
+  "THR",
+  "CYS",
+  "CYM",
+  "CYX",
+  "TYR",
+  "ASN",
+  "GLN",
+  
+  # Negatively charged
+  "ASP",
+  "GLU",
+  
+  # Positively charged
+  "LYS",
+  "ARG",
+  
+  # Histidine variants
+  "HIS",
+  "HSD",
+  "HSE",
+  "HSP",
+  "HID",
+  "HIE",
+  "HIP"
+)
+
+
+cat("Nonpolar residues:\n")
+print(nonpolar_residues)
+
+cat("\nPolar/charged residues:\n")
+print(polar_charged_residues)
+```
+
+# ============================================================
+# 3. FUNCTION TO READ heavy_contact_AB.dat
+# ============================================================
+
+```{r reader-function}
+
+read_heavy_contact_file <- function(filepath, tcr, trial) {
+  
+  # ----------------------------------------------------------
+  # Read file line-by-line.
+  #
+  # Expected format similar to:
+  #
+  # C 388 18 TRP - A 55 80 GLU - 26.3 % (1052 frame(s))
+  #
+  # The two numeric residue fields are retained separately.
+  # We do NOT need to assume which one is the PDB resid versus
+  # VMD internal residue index.
+  # ----------------------------------------------------------
+  
+  lines <- readLines(filepath, warn = FALSE)
+  
+  
+  # Ignore comments and blank lines
+  lines <- lines[
+    !grepl("^\\s*#", lines) &
+    grepl("\\%", lines)
+  ]
+  
+  
+  if (length(lines) == 0) {
+    stop(
+      paste(
+        "No contact rows detected in:",
+        filepath
+      )
+    )
+  }
+  
+  
+  # ----------------------------------------------------------
+  # Regular expression for the contact format
+  # ----------------------------------------------------------
+  
+  pattern <- paste0(
+    "^\\s*",
+    "(\\S+)\\s+",          # chain 1
+    "(\\d+)\\s+",          # residue number 1a
+    "(\\d+)\\s+",          # residue number 1b
+    "(\\S+)\\s+",          # residue name 1
+    "-\\s+",
+    "(\\S+)\\s+",          # chain 2
+    "(\\d+)\\s+",          # residue number 2a
+    "(\\d+)\\s+",          # residue number 2b
+    "(\\S+)\\s+",          # residue name 2
+    "-\\s+",
+    "([0-9.]+)\\s*%\\s*",
+    "\\((\\d+)\\s+frame\\(s\\)\\)"
+  )
+  
+  
+  matches <- stringr::str_match(lines, pattern)
+  
+  
+  # ----------------------------------------------------------
+  # Check parsing
+  # ----------------------------------------------------------
+  
+  failed <- is.na(matches[, 1])
+  
+  if (any(failed)) {
+    
+    cat("\nWARNING: Some lines could not be parsed in:\n")
+    cat(filepath, "\n\n")
+    
+    print(lines[failed])
+    
+    matches <- matches[!failed, , drop = FALSE]
+  }
+  
+  
+  if (nrow(matches) == 0) {
+    stop(
+      paste(
+        "No rows could be parsed from:",
+        filepath
+      )
+    )
+  }
+  
+  
+  # ----------------------------------------------------------
+  # Build dataframe
+  # ----------------------------------------------------------
+  
+  df <- tibble(
+    
+    TCR = as.character(tcr),
+    trial = trial,
+    
+    chain1 = matches[, 2],
+    number1a = as.integer(matches[, 3]),
+    number1b = as.integer(matches[, 4]),
+    resname1 = matches[, 5],
+    
+    chain2 = matches[, 6],
+    number2a = as.integer(matches[, 7]),
+    number2b = as.integer(matches[, 8]),
+    resname2 = matches[, 9],
+    
+    printed_occupancy = as.numeric(matches[, 10]),
+    frames = as.integer(matches[, 11])
+  )
+  
+  
+  # ----------------------------------------------------------
+  # Recalculate occupancy from exact frame count.
+  #
+  # This avoids thresholding based on a rounded percentage
+  # printed in the original file.
+  # ----------------------------------------------------------
+  
+  df <- df %>%
+    mutate(
+      occupancy = 100 * frames / frames_per_trial
+    )
+  
+  
+  # ----------------------------------------------------------
+  # Unique residue-pair identifier
+  #
+  # Uses:
+  #   chain
+  #   both residue-number columns
+  #   residue name
+  #
+  # This makes the contact identity robust across trials.
+  # ----------------------------------------------------------
+  
+  df <- df %>%
+    mutate(
+      
+      contact_key = paste(
+        chain1,
+        number1a,
+        number1b,
+        resname1,
+        chain2,
+        number2a,
+        number2b,
+        resname2,
+        sep = "|"
+      )
+    )
+  
+  
+  # Protect against accidental duplicated rows
+  df <- df %>%
+    distinct(contact_key, .keep_all = TRUE)
+  
+  
+  return(df)
+}
+```
+
+# ============================================================
+# 4. READ ALL SELECTED TCR/TRIAL FILES
+# ============================================================
+
+```{r read-all-files}
+
+all_contacts <- list()
+
+
+counter <- 1
+
+
+for (tcr in tcrs) {
+  
+  for (trial in trials) {
+    
+    filename <- make_input_filename(tcr, trial)
+    
+    filepath <- file.path(
+      input_dir,
+      filename
+    )
+    
+    
+    cat(
+      "Reading:",
+      filepath,
+      "\n"
+    )
+    
+    
+    if (!file.exists(filepath)) {
+      
+      stop(
+        paste0(
+          "\nMissing input file:\n",
+          filepath,
+          "\n\nCheck input_dir, trials, or make_input_filename()."
+        )
+      )
+    }
+    
+    
+    all_contacts[[counter]] <-
+      read_heavy_contact_file(
+        filepath = filepath,
+        tcr = tcr,
+        trial = trial
+      )
+    
+    
+    counter <- counter + 1
+  }
+}
+
+
+all_contacts <- bind_rows(all_contacts)
+
+
+cat("\nTotal raw contact rows loaded:", nrow(all_contacts), "\n")
+
+head(all_contacts)
+```
+
+# ============================================================
+# 5. CHECK RESIDUE NAMES
+# ============================================================
+
+```{r residue-check}
+
+known_residues <- c(
+  nonpolar_residues,
+  polar_charged_residues
+)
+
+
+observed_residues <- sort(
+  unique(
+    c(
+      all_contacts$resname1,
+      all_contacts$resname2
+    )
+  )
+)
+
+
+unknown_residues <- setdiff(
+  observed_residues,
+  known_residues
+)
+
+
+cat("Residue names observed in input files:\n")
+print(observed_residues)
+
+
+if (length(unknown_residues) > 0) {
+  
+  cat("\nWARNING: These residue names are not classified:\n")
+  print(unknown_residues)
+  
+  cat(
+    "\nContacts involving these residues will not appear in either",
+    "the nonpolar or polar/charged table.\n"
+  )
+  
+} else {
+  
+  cat("\nAll observed residue names are classified.\n")
+}
+```
+
+# ============================================================
+# 6. IDENTIFY SHARED CONTACTS AND AVERAGE TRIAL OCCUPANCY
+# ============================================================
+
+```{r shared-contact-average}
+
+# ------------------------------------------------------------
+# MULTIPLE-TRIAL RULE
+#
+# A contact must occur in EVERY selected trial.
+#
+# Example:
+#
+# trials <- c(1, 2)
+#
+# Contact exists trial 1: 60%
+# Contact exists trial 2: 80%
+#
+# Shared average occupancy:
+#
+#       (60 + 80) / 2 = 70%
+#
+# It qualifies at thresholds <= 70%.
+#
+#
+# If trials <- c(1), every contact in trial 1 is considered
+# "shared" because there is only one selected trial.
+# ------------------------------------------------------------
+
+
+n_selected_trials <- length(trials)
+
+
+shared_contacts <- all_contacts %>%
+  
+  group_by(
+    TCR,
+    contact_key
+  ) %>%
+  
+  filter(
+    n_distinct(trial) == n_selected_trials
+  ) %>%
+  
+  summarise(
+    
+    chain1 = first(chain1),
+    number1a = first(number1a),
+    number1b = first(number1b),
+    resname1 = first(resname1),
+    
+    chain2 = first(chain2),
+    number2a = first(number2a),
+    number2b = first(number2b),
+    resname2 = first(resname2),
+    
+    mean_occupancy = mean(occupancy),
+    
+    .groups = "drop"
+  )
+
+
+cat(
+  "Contacts shared across all selected trials:",
+  nrow(shared_contacts),
+  "\n"
+)
+
+
+head(shared_contacts)
+```
+
+# ============================================================
+# 7. CLASSIFY INTERFACE TYPE
+# ============================================================
+
+```{r interface-classification}
+
+shared_contacts <- shared_contacts %>%
+  
+  mutate(
+    
+    interface = case_when(
+      
+      # -------------------------------------------------------
+      # TCR alpha - peptide
+      # -------------------------------------------------------
+      
+      (chain1 == "C" & chain2 == "E") |
+      (chain1 == "E" & chain2 == "C") ~ "TCRa-p",
+      
+      
+      # -------------------------------------------------------
+      # TCR beta - peptide
+      # -------------------------------------------------------
+      
+      (chain1 == "D" & chain2 == "E") |
+      (chain1 == "E" & chain2 == "D") ~ "TCRb-p",
+      
+      
+      # -------------------------------------------------------
+      # TCR alpha - MHC alpha
+      # -------------------------------------------------------
+      
+      (chain1 == "C" & chain2 == "A") |
+      (chain1 == "A" & chain2 == "C") ~ "TCRa-MHCa",
+      
+      
+      # -------------------------------------------------------
+      # TCR beta - MHC alpha
+      # -------------------------------------------------------
+      
+      (chain1 == "D" & chain2 == "A") |
+      (chain1 == "A" & chain2 == "D") ~ "TCRb-MHCa",
+      
+      
+      # -------------------------------------------------------
+      # TCR alpha - MHC beta
+      # -------------------------------------------------------
+      
+      (chain1 == "C" & chain2 == "B") |
+      (chain1 == "B" & chain2 == "C") ~ "TCRa-MHCb",
+      
+      
+      # -------------------------------------------------------
+      # TCR beta - MHC beta
+      # -------------------------------------------------------
+      
+      (chain1 == "D" & chain2 == "B") |
+      (chain1 == "B" & chain2 == "D") ~ "TCRb-MHCb",
+      
+      
+      TRUE ~ NA_character_
+    )
+  )
+
+
+# Keep only the six TCR-pMHC contact types we care about
+shared_contacts <- shared_contacts %>%
+  filter(!is.na(interface))
+
+
+table(shared_contacts$interface)
+```
+
+# ============================================================
+# 8. CLASSIFY RESIDUE-PAIR CHEMISTRY
+# ============================================================
+
+```{r chemistry-classification}
+
+shared_contacts <- shared_contacts %>%
+  
+  mutate(
+    
+    residue_class1 = case_when(
+      
+      resname1 %in% nonpolar_residues ~ "nonpolar",
+      
+      resname1 %in% polar_charged_residues ~ "polar_charged",
+      
+      TRUE ~ "other"
+    ),
+    
+    
+    residue_class2 = case_when(
+      
+      resname2 %in% nonpolar_residues ~ "nonpolar",
+      
+      resname2 %in% polar_charged_residues ~ "polar_charged",
+      
+      TRUE ~ "other"
+    ),
+    
+    
+    pair_class = case_when(
+      
+      residue_class1 == "nonpolar" &
+      residue_class2 == "nonpolar" ~ "nonpolar_nonpolar",
+      
+      
+      residue_class1 == "polar_charged" &
+      residue_class2 == "polar_charged" ~ "polar_polar",
+      
+      
+      residue_class1 != residue_class2 &
+      residue_class1 != "other" &
+      residue_class2 != "other" ~ "mixed",
+      
+      
+      TRUE ~ "other"
+    )
+  )
+
+
+cat("\nResidue-pair classes:\n")
+
+print(
+  table(shared_contacts$pair_class)
+)
+```
+
+The important part here is that:
+
+```text
+nonpolar ↔ polar/charged
+```
+
+is classified as:
+
+```text
+mixed
+```
+
+and therefore intentionally excluded from all three final tables.
+
+# ============================================================
+# 9. FUNCTION TO CREATE ONE CONTACT TABLE
+# ============================================================
+
+```{r table-function}
+
+interface_order <- c(
+  "TCRa-p",
+  "TCRb-p",
+  "TCRa-MHCa",
+  "TCRb-MHCa",
+  "TCRa-MHCb",
+  "TCRb-MHCb"
+)
+
+
+make_contact_table <- function(data, pair_type) {
+  
+  counts <- data %>%
+    
+    filter(
+      pair_class == pair_type
+    ) %>%
+    
+    count(
+      TCR,
+      interface,
+      name = "n_contacts"
+    ) %>%
+    
+    complete(
+      TCR = as.character(tcrs),
+      interface = interface_order,
+      fill = list(
+        n_contacts = 0
+      )
+    ) %>%
+    
+    pivot_wider(
+      names_from = interface,
+      values_from = n_contacts,
+      values_fill = 0
+    )
+  
+  
+  # ----------------------------------------------------------
+  # Guarantee desired columns exist and are in desired order
+  # ----------------------------------------------------------
+  
+  counts <- counts %>%
+    
+    select(
+      TCR,
+      `TCRa-p`,
+      `TCRb-p`,
+      `TCRa-MHCa`,
+      `TCRb-MHCa`,
+      `TCRa-MHCb`,
+      `TCRb-MHCb`
+    ) %>%
+    
+    mutate(
+      
+      total =
+        `TCRa-p` +
+        `TCRb-p` +
+        `TCRa-MHCa` +
+        `TCRb-MHCa` +
+        `TCRa-MHCb` +
+        `TCRb-MHCb`
+    )
+  
+  
+  return(counts)
+}
+```
+
+# ============================================================
+# 10. RUN ALL THRESHOLDS AND WRITE THREE CSVs EACH
+# ============================================================
+
+```{r run-thresholds}
+
+for (threshold in thresholds) {
+  
+  cat("\n")
+  cat("============================================================\n")
+  cat("Threshold:", threshold, "%\n")
+  cat("============================================================\n")
+  
+  
+  # ----------------------------------------------------------
+  # Apply threshold AFTER averaging occupancy across trials
+  # ----------------------------------------------------------
+  
+  threshold_contacts <- shared_contacts %>%
+    
+    filter(
+      mean_occupancy >= threshold
+    )
+  
+  
+  cat(
+    "Shared contacts meeting threshold:",
+    nrow(threshold_contacts),
+    "\n"
+  )
+  
+  
+  # ==========================================================
+  # TABLE 1:
+  # NONPOLAR - NONPOLAR CONTACTS
+  # ==========================================================
+  
+  nonpolar_table <- make_contact_table(
+    threshold_contacts,
+    "nonpolar_nonpolar"
+  )
+  
+  
+  # ==========================================================
+  # TABLE 2:
+  # POLAR/CHARGED - POLAR/CHARGED CONTACTS
+  # ==========================================================
+  
+  polar_table <- make_contact_table(
+    threshold_contacts,
+    "polar_polar"
+  )
+  
+  
+  # ==========================================================
+  # TABLE 3:
+  # SUM OF TABLES 1 + 2
+  #
+  # Mixed polar/nonpolar contacts remain excluded.
+  # ==========================================================
+  
+  combined_table <- nonpolar_table
+  
+  
+  numeric_columns <- c(
+    "TCRa-p",
+    "TCRb-p",
+    "TCRa-MHCa",
+    "TCRb-MHCa",
+    "TCRa-MHCb",
+    "TCRb-MHCb",
+    "total"
+  )
+  
+  
+  for (column in numeric_columns) {
+    
+    combined_table[[column]] <-
+      nonpolar_table[[column]] +
+      polar_table[[column]]
+  }
+  
+  
+  # ==========================================================
+  # OUTPUT FILE NAMES
+  #
+  # Exactly THREE files per threshold.
+  # ==========================================================
+  
+  nonpolar_file <- file.path(
+    output_dir,
+    paste0(
+      "threshold_",
+      threshold,
+      "_nonpolar_contacts.csv"
+    )
+  )
+  
+  
+  polar_file <- file.path(
+    output_dir,
+    paste0(
+      "threshold_",
+      threshold,
+      "_polar_charged_contacts.csv"
+    )
+  )
+  
+  
+  combined_file <- file.path(
+    output_dir,
+    paste0(
+      "threshold_",
+      threshold,
+      "_combined_contacts.csv"
+    )
+  )
+  
+  
+  # ----------------------------------------------------------
+  # WRITE CSV FILES
+  # ----------------------------------------------------------
+  
+  write_csv(
+    nonpolar_table,
+    nonpolar_file
+  )
+  
+  
+  write_csv(
+    polar_table,
+    polar_file
+  )
+  
+  
+  write_csv(
+    combined_table,
+    combined_file
+  )
+  
+  
+  cat("\nWritten:\n")
+  cat(" ", nonpolar_file, "\n")
+  cat(" ", polar_file, "\n")
+  cat(" ", combined_file, "\n")
+}
+```
+
+# ============================================================
+# 11. PREVIEW ONE THRESHOLD
+# ============================================================
+
+```{r preview}
+
+preview_threshold <- 50
+
+
+preview_contacts <- shared_contacts %>%
+  filter(
+    mean_occupancy >= preview_threshold
+  )
+
+
+preview_nonpolar <- make_contact_table(
+  preview_contacts,
+  "nonpolar_nonpolar"
+)
+
+
+preview_polar <- make_contact_table(
+  preview_contacts,
+  "polar_polar"
+)
+
+
+preview_combined <- preview_nonpolar
+
+numeric_columns <- c(
+  "TCRa-p",
+  "TCRb-p",
+  "TCRa-MHCa",
+  "TCRb-MHCa",
+  "TCRa-MHCb",
+  "TCRb-MHCb",
+  "total"
+)
+
+
+for (column in numeric_columns) {
+  
+  preview_combined[[column]] <-
+    preview_nonpolar[[column]] +
+    preview_polar[[column]]
+}
+
+
+cat("\nNONPOLAR - NONPOLAR\n")
+print(preview_nonpolar)
+
+
+cat("\nPOLAR/CHARGED - POLAR/CHARGED\n")
+print(preview_polar)
+
+
+cat("\nCOMBINED\n")
+print(preview_combined)
+```

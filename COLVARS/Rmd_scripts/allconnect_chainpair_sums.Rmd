@@ -1,0 +1,458 @@
+---
+title: "allconnect: trial-combined contacts and chain-chain correlation sums"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+# warning = TRUE on purpose: the diagnostics in sections 2-4 report problems
+# via warning(), so suppressing them would hide the checks.
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = TRUE)
+options(stringsAsFactors = FALSE)
+```
+
+# What this notebook does
+
+Input: one `<tcr>_<trial>_allconnect.csv` per TCR per trial, with columns
+`i, iRes, j, jRes, Corr, EdgeType`.
+
+1. Finds and parses every file, recording which TCR and which trial it came from.
+2. Turns `iRes`/`jRes` (e.g. `Gln:34_AP1`) into chain + resid + resname, and
+   builds an **order-independent residue-pair key**, because the two residues are
+   not written in a consistent order across rows.
+3. Collapses duplicate rows for the same residue pair inside one trial.
+4. Per TCR, counts in how many trials each residue pair appears and averages
+   `Corr` over the trials in which it appears.
+5. Builds three contact tables from that one count column:
+   * **union** — every pair seen in at least one trial
+   * **consensus** — pairs seen in at least two trials
+   * **intersection** — pairs seen in all trials
+6. Sums the averaged correlation by **chain-chain pair** for each TCR and each
+   definition, and writes long + wide CSVs.
+
+Base R only — no packages to install.
+
+**The `i` and `j` columns are deliberately ignored.** In the data you showed,
+some rows have `i == j` for two different residues (e.g.
+`482,Tyr:112_CP1,482,Glu:80_AP1`), so those indices are not usable as identifiers
+within a file, let alone across trials. Every key in this notebook is built from
+the residue labels.
+
+# 1. Settings
+
+```{r settings}
+## ---- paths ---------------------------------------------------------------
+input_dir  <- "."                      # searched recursively
+output_dir <- "chainpair_output"
+
+## ---- which files count ---------------------------------------------------
+# Group 1 = TCR id, group 2 = trial. Matches "6_1_allconnect.csv",
+# "TCR_06_1_allconnect.csv", "16_3_allconnect.csv", ...
+file_pattern <- "^(.*)_([0-9]+)_allconnect\\.csv$"
+
+# Applied to the path relative to input_dir; drops pre-combined / summary folders.
+path_exclude <- "(?i)(combined|summary|table|_old|archive)"
+
+## ---- analysis choices ----------------------------------------------------
+# Which EdgeType rows to keep: "all", or a character vector e.g. c("Interface").
+# See section 4 for the EdgeType x chain-pair cross-tab before you decide.
+keep_edge_types <- "all"
+
+# Several rows for one residue pair inside ONE file (if any) collapse with this.
+duplicate_fun <- max          # max = strongest edge; mean / sum also reasonable
+
+drop_intra_chain <- FALSE     # TRUE drops same-chain pairs (A-A, B-B, ...)
+
+# How many trials a pair must appear in for each definition. n_trials_total is
+# filled in per TCR, so "intersection" adapts if a TCR has only 2 trials.
+definitions <- list(union = 1L, consensus = 2L, intersection = NA_integer_)
+
+expected_chain_pairs <- 8L     # sanity check only; NA to skip
+
+## ---- labelling -----------------------------------------------------------
+# From TCR_Interface_Definition_3.xlsx / gen_system.tcl.
+chain_names <- c(A = "MHCa", B = "MHCb", C = "TCRa", D = "TCRb", E = "peptide")
+
+## ---- outputs -------------------------------------------------------------
+write_contact_tables <- TRUE   # per-TCR residue-level tables, one CSV per definition
+
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+# 2. Find the files
+
+```{r find-files}
+# Paths relative to input_dir (for path_exclude) and absolute (for reading);
+# both calls return the same entries in the same order.
+rel       <- list.files(input_dir, pattern = "allconnect\\.csv$", recursive = TRUE)
+all_files <- file.path(input_dir, rel)
+
+keep <- !grepl(path_exclude, rel, perl = TRUE) & grepl(file_pattern, basename(rel))
+files <- all_files[keep]
+
+stopifnot("No files matched - check input_dir and file_pattern" = length(files) > 0)
+
+file_tbl <- data.frame(
+  path  = files,
+  tcr   = sub(file_pattern, "\\1", basename(files)),
+  trial = as.integer(sub(file_pattern, "\\2", basename(files)))
+)
+file_tbl <- file_tbl[order(file_tbl$tcr, file_tbl$trial), ]
+rownames(file_tbl) <- NULL
+
+# Every (tcr, trial) must be unique, or two files are claiming the same slot.
+dup <- file_tbl[duplicated(paste(file_tbl$tcr, file_tbl$trial)), ]
+if (nrow(dup)) {
+  warning("Duplicate (tcr, trial): see duplicate_slots")
+  duplicate_slots <- dup
+}
+
+table(file_tbl$tcr, file_tbl$trial)
+```
+
+# 3. Read and parse
+
+```{r helpers-read}
+# "Gln:34_AP1" -> resname Gln, resid 34, segment AP1, chain A
+RES_RE <- "^[[:space:]]*([A-Za-z]+)[:_]([-0-9]+)_([A-Za-z0-9]+)[[:space:]]*$"
+
+clean_names <- function(x) {
+  x <- sub("^X\\.U\\.FEFF\\.", "", x)      # BOM mangled by read.csv
+  x <- gsub("\uFEFF", "", x)
+  trimws(x)
+}
+
+col_of <- function(d, want) {
+  hit <- which(tolower(names(d)) == tolower(want))
+  if (!length(hit)) NULL else names(d)[hit[1]]
+}
+
+read_one <- function(path, tcr, trial) {
+  d <- utils::read.csv(path, check.names = TRUE)
+  names(d) <- clean_names(names(d))
+
+  c_i <- col_of(d, "iRes"); c_j <- col_of(d, "jRes"); c_c <- col_of(d, "Corr")
+  c_e <- col_of(d, "EdgeType")
+  if (is.null(c_i) || is.null(c_j) || is.null(c_c))
+    stop("Missing iRes/jRes/Corr in ", path, " - got: ", paste(names(d), collapse = ", "))
+
+  out <- data.frame(
+    tcr   = tcr,
+    trial = trial,
+    iRes  = trimws(as.character(d[[c_i]])),
+    jRes  = trimws(as.character(d[[c_j]])),
+    corr  = suppressWarnings(as.numeric(d[[c_c]])),
+    edge  = if (is.null(c_e)) NA_character_ else trimws(as.character(d[[c_e]]))
+  )
+  out$src <- basename(path)
+  out
+}
+
+raw <- do.call(rbind, Map(read_one, file_tbl$path, file_tbl$tcr, file_tbl$trial))
+rownames(raw) <- NULL
+nrow(raw)
+```
+
+```{r parse-residues}
+ok <- grepl(RES_RE, raw$iRes) & grepl(RES_RE, raw$jRes) & !is.na(raw$corr)
+if (any(!ok)) {
+  unparsed <- utils::head(raw[!ok, c("src", "iRes", "jRes", "corr")], 20)
+  warning(sum(!ok), " row(s) dropped: unparsable residue label or non-numeric Corr. ",
+          "See `unparsed`.")
+}
+d <- raw[ok, ]
+
+d$resname_i <- sub(RES_RE, "\\1", d$iRes)
+d$resid_i   <- as.integer(sub(RES_RE, "\\2", d$iRes))
+d$seg_i     <- sub(RES_RE, "\\3", d$iRes)
+d$chain_i   <- toupper(substr(d$seg_i, 1, 1))
+
+d$resname_j <- sub(RES_RE, "\\1", d$jRes)
+d$resid_j   <- as.integer(sub(RES_RE, "\\2", d$jRes))
+d$seg_j     <- sub(RES_RE, "\\3", d$jRes)
+d$chain_j   <- toupper(substr(d$seg_j, 1, 1))
+
+# Canonical (order-independent) orientation: lower chain first, then lower resid.
+swap <- (d$chain_i > d$chain_j) |
+        (d$chain_i == d$chain_j & d$resid_i > d$resid_j)
+
+pick <- function(a, b) ifelse(swap, b, a)
+d$chain_a   <- pick(d$chain_i,   d$chain_j)
+d$resid_a   <- as.integer(pick(d$resid_i, d$resid_j))
+d$resname_a <- pick(d$resname_i, d$resname_j)
+d$chain_b   <- pick(d$chain_j,   d$chain_i)
+d$resid_b   <- as.integer(pick(d$resid_j, d$resid_i))
+d$resname_b <- pick(d$resname_j, d$resname_i)
+
+d$pair_id    <- paste0(d$chain_a, d$resid_a, "-", d$chain_b, d$resid_b)
+d$chain_pair <- paste0(d$chain_a, "-", d$chain_b)
+d$pair_label <- paste0(ifelse(is.na(chain_names[d$chain_a]), d$chain_a, chain_names[d$chain_a]),
+                       "-",
+                       ifelse(is.na(chain_names[d$chain_b]), d$chain_b, chain_names[d$chain_b]))
+
+utils::head(d[, c("tcr", "trial", "iRes", "jRes", "corr", "edge",
+                  "pair_id", "chain_pair", "pair_label")], 8)
+```
+
+# 4. Diagnostics — read these before the results
+
+```{r diag-chains}
+# Chains present, and the resid range each covers. Check against the selections
+# in gen_system.tcl / TCR_Interface_Definition_3.xlsx.
+long <- rbind(
+  data.frame(chain = d$chain_a, resid = d$resid_a),
+  data.frame(chain = d$chain_b, resid = d$resid_b)
+)
+do.call(rbind, lapply(split(long, long$chain), function(x) data.frame(
+  chain = x$chain[1], label = unname(chain_names[x$chain[1]]),
+  n_rows = nrow(x), min_resid = min(x$resid), max_resid = max(x$resid)
+)))
+```
+
+```{r diag-edgetype}
+# What does EdgeType actually encode? In the sample data, rows labelled
+# "Internal" are still cross-chain, so it is NOT "same chain vs different chain".
+# Decide `keep_edge_types` from this table.
+if (!all(is.na(d$edge))) table(d$chain_pair, d$edge) else "no EdgeType column"
+```
+
+```{r diag-resname}
+# Same chain+resid should always carry the same resname. A mismatch means the
+# numbering is not aligned across trials, which would invalidate every key below.
+site <- rbind(
+  data.frame(site = paste0(d$chain_a, d$resid_a), resname = d$resname_a),
+  data.frame(site = paste0(d$chain_b, d$resid_b), resname = d$resname_b)
+)
+nres <- tapply(site$resname, site$site, function(x) length(unique(x)))
+if (any(nres > 1L)) {
+  resname_conflicts <- names(nres)[nres > 1L]
+  warning(length(resname_conflicts), " site(s) have >1 resname. See `resname_conflicts`.")
+} else {
+  "resname consistent at every chain+resid site"
+}
+```
+
+```{r filter-rows}
+n_before <- nrow(d)
+if (!identical(keep_edge_types, "all")) d <- d[d$edge %in% keep_edge_types, ]
+if (drop_intra_chain)                   d <- d[d$chain_a != d$chain_b, ]
+data.frame(rows_before = n_before, rows_after = nrow(d),
+           dropped = n_before - nrow(d))
+```
+
+```{r collapse-duplicates}
+# One row per (tcr, trial, residue pair).
+k <- paste(d$tcr, d$trial, d$pair_id, sep = "\r")
+n_dup <- sum(duplicated(k))
+if (n_dup) {
+  agg <- tapply(d$corr, k, duplicate_fun)
+  d <- d[!duplicated(k), ]
+  d$corr <- as.numeric(agg[paste(d$tcr, d$trial, d$pair_id, sep = "\r")])
+}
+data.frame(duplicate_rows_collapsed = n_dup, rows = nrow(d))
+```
+
+```{r diag-per-file}
+# Contacts per file. A trial far off its siblings is a problem to fix before
+# combining, not something the averaging will absorb.
+cnt <- as.data.frame(table(tcr = d$tcr, trial = d$trial), responseName = "n_contacts")
+cnt <- cnt[cnt$n_contacts > 0, ]
+stats::reshape(cnt, idvar = "tcr", timevar = "trial", direction = "wide")
+```
+
+# 5. Per-TCR trial occurrence and averaging
+
+For each TCR: how many trials each residue pair appears in, and the mean `Corr`
+over the trials in which it appears.
+
+```{r build-tables}
+build_tcr <- function(x) {
+  n_total <- length(unique(x$trial))
+  key <- x$pair_id
+
+  meta <- x[!duplicated(key), c("pair_id", "chain_pair", "pair_label",
+                                "chain_a", "resid_a", "resname_a",
+                                "chain_b", "resid_b", "resname_b")]
+  idx <- meta$pair_id
+
+  meta$n_trials <- as.integer(tapply(x$trial, key, function(v) length(unique(v)))[idx])
+  meta$trials   <- as.character(tapply(x$trial, key,
+                      function(v) paste(sort(unique(v)), collapse = "|"))[idx])
+  # corr_mean: mean over the trials where the pair OCCURS (your averaging rule).
+  meta$corr_mean <- as.numeric(tapply(x$corr, key, mean)[idx])
+  meta$corr_sd   <- as.numeric(tapply(x$corr, key,
+                      function(v) if (length(v) > 1L) stats::sd(v) else NA_real_)[idx])
+  # corr_weighted: mean over ALL trials, absence counted as zero. Not used for the
+  # headline sums; carried so you can see how much of a union sum comes from
+  # pairs that only showed up once.
+  meta$corr_weighted <- as.numeric(tapply(x$corr, key, sum)[idx]) / n_total
+
+  meta <- meta[order(meta$chain_pair, meta$chain_a, meta$resid_a,
+                     meta$chain_b, meta$resid_b), ]
+  rownames(meta) <- NULL
+  list(tcr = x$tcr[1], n_trials_total = n_total, pairs = meta)
+}
+
+tcr_list <- lapply(split(d, d$tcr), build_tcr)
+
+subset_def <- function(t, min_trials) {
+  m <- if (is.na(min_trials)) t$n_trials_total else min_trials
+  t$pairs[t$pairs$n_trials >= m, , drop = FALSE]
+}
+
+n_tr <- vapply(tcr_list, function(t) t$n_trials_total, integer(1))
+max_tr <- max(n_tr)
+if (length(unique(n_tr)) > 1L)
+  warning("TCRs do not all have the same number of trials (",
+          paste(sprintf("%s=%d", names(n_tr), n_tr), collapse = ", "),
+          "). 'intersection' then means something different for each - ",
+          "check section 2 for a missing file.")
+
+occupancy_tbl <- do.call(rbind, lapply(tcr_list, function(t) {
+  tb <- table(factor(t$pairs$n_trials, levels = seq_len(max_tr)))
+  out <- data.frame(tcr = t$tcr, trials = t$n_trials_total,
+                    n_union = nrow(t$pairs))
+  for (i in seq_len(max_tr)) out[[paste0("in_", i, "_trial")]] <- as.integer(tb[i])
+  out$n_consensus    <- nrow(subset_def(t, definitions$consensus))
+  out$n_intersection <- nrow(subset_def(t, NA))
+  out$frac_shared    <- round(out$n_intersection / out$n_union, 3)
+  out
+}))
+rownames(occupancy_tbl) <- NULL
+occupancy_tbl
+```
+
+`frac_shared` is the three-way Jaccard per TCR: the fraction of all observed
+contacts that survive into the intersection. If it is low, the union and
+intersection sums in section 6 are measuring substantially different things.
+
+```{r peek-pairs}
+utils::head(subset_def(tcr_list[[1]], NA), 10)
+```
+
+# 6. Chain-chain sums
+
+```{r chain-sums}
+chain_sums <- function(tbl, tcr, defn) {
+  if (!nrow(tbl)) return(NULL)
+  cp <- tbl$chain_pair
+  u  <- sort(unique(cp))
+  data.frame(
+    tcr          = tcr,
+    definition   = defn,
+    chain_pair   = u,
+    pair_label   = tbl$pair_label[match(u, cp)],
+    n_contacts   = as.integer(tapply(rep(1L, nrow(tbl)), cp, sum)[u]),
+    corr_sum     = as.numeric(tapply(tbl$corr_mean, cp, sum)[u]),
+    corr_mean    = as.numeric(tapply(tbl$corr_mean, cp, mean)[u]),
+    corr_max     = as.numeric(tapply(tbl$corr_mean, cp, max)[u]),
+    corr_sum_wtd = as.numeric(tapply(tbl$corr_weighted, cp, sum)[u])
+  )
+}
+
+sums_long <- do.call(rbind, unlist(lapply(tcr_list, function(t) {
+  lapply(names(definitions), function(nm)
+    chain_sums(subset_def(t, definitions[[nm]]), t$tcr, nm))
+}), recursive = FALSE))
+rownames(sums_long) <- NULL
+
+sums_long$definition <- factor(sums_long$definition, levels = names(definitions))
+sums_long <- sums_long[order(sums_long$definition, sums_long$tcr, sums_long$chain_pair), ]
+utils::head(sums_long, 16)
+```
+
+```{r chain-pair-inventory}
+observed_pairs <- sort(unique(sums_long$chain_pair))
+inv <- data.frame(
+  chain_pair = observed_pairs,
+  label      = sums_long$pair_label[match(observed_pairs, sums_long$chain_pair)],
+  n_tcrs     = as.integer(tapply(sums_long$tcr[sums_long$definition == "union"],
+                                 sums_long$chain_pair[sums_long$definition == "union"],
+                                 function(x) length(unique(x)))[observed_pairs])
+)
+if (!is.na(expected_chain_pairs) && length(observed_pairs) != expected_chain_pairs)
+  warning("Found ", length(observed_pairs), " chain pairs, expected ",
+          expected_chain_pairs, ". Inspect `inv` before going further.")
+inv
+```
+
+A pair present for only some TCRs is the thing to watch here: a wide table with
+`0` for a missing pair says "measured, no correlated contacts", which is a real
+result, while a missing *file* says nothing. Check `n_tcrs` against the number of
+TCRs in `occupancy_tbl`.
+
+```{r wide-tables}
+to_wide <- function(defn, value = "corr_sum") {
+  s <- sums_long[sums_long$definition == defn, ]
+  tcrs <- sort(unique(s$tcr))
+  m <- matrix(0, nrow = length(tcrs), ncol = length(observed_pairs),
+              dimnames = list(tcrs, observed_pairs))
+  m[cbind(match(s$tcr, tcrs), match(s$chain_pair, observed_pairs))] <- s[[value]]
+  out <- data.frame(tcr = tcrs, round(as.data.frame(m), 4), check.names = FALSE)
+  rownames(out) <- NULL
+  out
+}
+
+wide <- lapply(stats::setNames(names(definitions), names(definitions)), to_wide)
+wide$intersection
+```
+
+```{r wide-union}
+wide$union
+```
+
+```{r totals}
+# Interface total per TCR per definition: every chain pair summed.
+tot <- do.call(rbind, lapply(names(definitions), function(nm) {
+  s <- sums_long[sums_long$definition == nm, ]
+  data.frame(definition = nm,
+             tcr = sort(unique(s$tcr)),
+             n_contacts = as.integer(tapply(s$n_contacts, s$tcr, sum)[sort(unique(s$tcr))]),
+             corr_sum   = round(as.numeric(tapply(s$corr_sum, s$tcr, sum)[sort(unique(s$tcr))]), 3))
+}))
+stats::reshape(tot, idvar = "tcr", timevar = "definition", direction = "wide")
+```
+
+# 7. Write output
+
+```{r write}
+utils::write.csv(sums_long, file.path(output_dir, "chainpair_sums_long.csv"),
+                 row.names = FALSE)
+for (nm in names(definitions))
+  utils::write.csv(wide[[nm]],
+                   file.path(output_dir, sprintf("chainpair_sums_wide_%s.csv", nm)),
+                   row.names = FALSE)
+utils::write.csv(occupancy_tbl, file.path(output_dir, "trial_occupancy_summary.csv"),
+                 row.names = FALSE)
+
+if (write_contact_tables) {
+  tdir <- file.path(output_dir, "contact_tables")
+  dir.create(tdir, showWarnings = FALSE, recursive = TRUE)
+  for (t in tcr_list) for (nm in names(definitions))
+    utils::write.csv(subset_def(t, definitions[[nm]]),
+                     file.path(tdir, sprintf("%s_%s.csv", t$tcr, nm)),
+                     row.names = FALSE)
+}
+
+list.files(output_dir, recursive = TRUE)
+```
+
+# 8. Before you use these numbers
+
+* **`corr_sum` scales with contact count.** A large union sum can mean many weak
+  edges or a few strong ones; `n_contacts` and `corr_mean` in `sums_long`
+  separate those. If you compare TCRs on `corr_sum` alone, you are largely
+  comparing interface *size*.
+* **Union sums are inflated relative to intersection by construction.** A pair
+  seen once keeps its full single-trial value, so a noisy trial adds to the
+  total. Compare `corr_sum` against `corr_sum_wtd` (absence counted as zero) to
+  see how much of the union total rests on single-trial pairs.
+* **Check `keep_edge_types`.** The default keeps both `Interface` and `Internal`
+  rows. The cross-tab in section 4 is there so you can decide whether that is
+  what you want; the sample data shows `Internal` rows that are still cross-chain,
+  so the column does not mean what its name suggests.
+* **Numbering must be aligned across trials.** The resname check in section 4 is
+  the guard; if it warns, stop and fix the inputs.

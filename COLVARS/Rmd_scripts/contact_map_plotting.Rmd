@@ -1,0 +1,498 @@
+```{r}
+# STEP0: 
+# install.packages("ggplot2")
+# install.packages("dplyr")
+# install.packages("viridis")
+# install.packages("ggrepel")
+# install.packages("stringr")
+# install.packages("grid")
+# install.packages("gridExtra")
+
+source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
+source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
+
+library(grid)
+library(gridExtra)
+
+
+```
+
+
+
+```{r, plot two or three trials all together by chain-chain combination}
+#suffixes <- c(6:16) #representing TCR H6,7,8,...,15,16
+suffixes <- c(6:16) #TCR H6 only
+trials <- c(3)
+#other option:
+# trials <- c(1,2)
+frames <- 8000 #frames of simulation per trial
+ruler_time <- frames * length(trials) * 0.2
+
+plot_contact_hist_preset <- function(tcr_num, chain1, chain2, title, 
+                                     combined = TRUE, null_txt = "no contacts") {
+  if(combined){
+    return(suppressMessages(plot_contact_hist(tcr_num, "TCR", chain1, chain2,  
+                                              ruler.length = ruler_time, ruler.lab="20ns", 
+                                              show.title=FALSE, txt = 12, custom.title = title,
+                                              show.legend = TRUE, null_txt_display = null_txt)))
+  } else {
+    return(suppressMessages(plot_contact_hist(tcr_num, "TCR", chain1, chain2,  
+                                              ruler.length = ruler_time / length(trials),
+                                              ruler.lab="20ns", 
+                                              show.title=FALSE, txt = 12, custom.title = title,
+                                              show.legend = TRUE, null_txt_display = null_txt)))
+  }
+}
+
+
+#STEP1: replace "REPLACEME" w/ absolute path to CDR_ranges.csv
+CDR_ranges <- read.csv("/Users/julianasteier/Desktop/TCR_Project/com_dat/CDR_ranges.csv", header = TRUE)
+
+sapply(trials, function(t){
+  s_name <- paste0("suffixes_", t)
+  assign(s_name, paste0(suffixes, "_", t), envir = .GlobalEnv)
+  s <- mget(s_name, envir = .GlobalEnv)[[1]]
+  
+  #LOAD CONTACT RAW DATA
+  setwd("/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/TCR_contact/")
+  load_data("com_contact_all.dat", "new_contact_all", s)
+  
+  #LOAD CONTACT OCCUPANCY
+  load_data_time("com_contact_AB.dat", "time", s)
+}
+)
+
+shape_new_contact_all(sapply(trials, function(t){paste0(suffixes, "_", t)}))
+
+
+########## create unfiltered plots of separate trials #########################
+
+plots_list_by_trial <- replicate(
+  length(suffixes),
+  list(
+    C_E = list(),
+    D_E = list(),
+    C_A = list(),
+    D_A = list(),
+    C_B = list(),
+    D_B = list()
+  ),
+  simplify = FALSE
+)
+
+
+for (trial_num in trials){
+  sapply(suffixes, function(s){
+    #Assign "shaped_new_contact_all${TCR##}" with data from specific trial
+    name <- paste0("shaped_new_contact_all", s)
+    df <- mget(paste0(name, "_", trial_num), envir= .GlobalEnv)[[1]]
+    assign(name, df, envir = .GlobalEnv)
+    
+    #Assign "time_${TCR##}" with data from specific trial
+    #Filter out insignificant values (<20% Occupancy) for labels
+    name <- paste0("time", s)
+    df <- mget(paste0(name, "_", trial_num), envir = .GlobalEnv)[[1]]
+    assign(name, df %>% dplyr::filter(V11 >= 20), envir=.GlobalEnv)
+  })
+  
+  #Prepare occupancy data for labeling
+  shape_data_time("time", c("A", "B", "E"))
+  prep_label(suffixes, "connect", label = "time")
+  
+  #Plot unfiltered contacts & save in "plots_list_by_trial"
+  for (i in seq_along(suffixes)){
+    s <- suffixes[i]
+    peptide_residue_colors <- peptide_col 
+    gen_LUT(s, c("C", "D"), c("E"))
+    ttl <- paste0("Unfiltered, trial ", trial_num)
+    plots_list_by_trial[[i]]$C_E[[trial_num]] <- plot_contact_hist_preset(s, "C", "E", ttl, combined=FALSE)
+    plots_list_by_trial[[i]]$D_E[[trial_num]] <- plot_contact_hist_preset(s, "D", "E", ttl, combined=FALSE)
+    
+    peptide_residue_colors <- mhc_A_col 
+    gen_LUT(s, c("C", "D"), c("A"))
+    plots_list_by_trial[[i]]$C_A[[trial_num]] <- plot_contact_hist_preset(s, "C", "A", ttl, combined=FALSE)
+    plots_list_by_trial[[i]]$D_A[[trial_num]] <- plot_contact_hist_preset(s, "D", "A", ttl, combined=FALSE)
+    
+    peptide_residue_colors <- mhc_B_col 
+    gen_LUT(s, c("C", "D"), c("B"))
+    plots_list_by_trial[[i]]$C_B[[trial_num]] <- plot_contact_hist_preset(s, "C", "B", ttl, combined=FALSE)
+    plots_list_by_trial[[i]]$D_B[[trial_num]] <- plot_contact_hist_preset(s, "D", "B", ttl, combined=FALSE)
+    print(paste0(s, ".", trial_num))
+  }
+}
+
+
+
+
+
+########## combine data from multiple trials #########################
+
+#Average occupancy data (time) for labels, keeping contacts with >20% occupancy
+sapply(suffixes, function(s){
+  times <- lapply(trials, function(t){
+    mget(paste0("time", s, "_", t), envir=.GlobalEnv)[[1]]
+  })
+  
+  df <- do.call(bind_rows, times) %>%
+    group_by(across(paste0("V", 1:10))) %>%
+    summarize(
+      V11=round(sum(V11)/length(trials), digits = 1)
+    )
+  
+  assign(paste0("time", s), df %>% dplyr::filter(V11 >= 20), envir=.GlobalEnv)
+  
+})
+
+
+#combine contact data
+sapply(suffixes, function(suffix){
+  variable_name <- paste0("shaped_new_contact_all", suffix)
+  contacts <- lapply(trials, function(t){
+    mget(paste0(variable_name, "_", t), envir = .GlobalEnv)[[1]]
+  })
+  
+  assign(variable_name, do.call(rbind, contacts))
+})
+
+#only keep the contacts that are present (for > 5% occupancy) in every trial
+sapply(suffixes, function(suffix){
+  variable_name <- paste0("shaped_new_contact_all", suffix)
+  contacts <- lapply(trials, function(t){
+    mget(paste0(variable_name, "_", t), envir = .GlobalEnv)[[1]]
+  })
+  output <- do.call(rbind, contacts)
+  frame <- round(frames * 0.05) ## Arbitrary, only Keeps contacts that are >5% occupancy
+  
+  test <- output
+  lvls <- interaction(test$Residue.fct, test$Peptide_Residue.fct, test$Trial)
+  counts <- table(lvls)
+  
+  counts_names <- names(counts)[counts > frame ] #counts of contacts from every trial over frame threshold
+  # in the form [TCR_RES].[pMHC_Res].[trial#]
+  
+  final_names <- table(
+    sapply(counts_names, function(n){
+      pair <- substring(n, 1, str_length(n) - 2)
+      return(pair)
+    })) # summary table of # of trials with the same contact pair
+  
+  final_names <- names(final_names)[final_names == length(trials) ]
+  final_names <- sapply(trials, function(t){paste0(final_names, ".", t)})
+  
+  df <- test[lvls %in% final_names, ]
+  
+  
+  assign(variable_name, df, envir = .GlobalEnv)
+  
+})
+
+################################################
+
+# filters out contacts below a certain frame threshold permanently
+filter <- function(x, suffix, frame){
+  variable <- paste0("shaped_new_contact_all", suffix)
+  output <- mget(variable, envir = .GlobalEnv)[[1]]
+  
+  test <- output
+  lvls <- paste(test$Residue.fct, test$Peptide_Residue.fct)
+  counts <- table(lvls)
+  
+  keep <- lvls %in% names(counts)[counts >= frame * x]
+  assign(variable, test[keep, ], envir=.GlobalEnv)
+}
+
+
+
+
+############################
+
+# prepare labels
+shape_data_time("time", c("A", "B", "E"))
+prep_label(suffixes, "connect", label = "time") 
+
+
+if (length(trials) == 2){
+  cutoffs <- c(0, 0, 20, 30, 40, 50, 60, 70, 80)  
+} else if (length(trials) == 3){
+  cutoffs <- c(0, 0, 0, 30, 40, 50, 60, 70, 80)
+}
+
+# plotting
+for (idx in seq_along(suffixes)){
+  s <- suffixes[idx]
+  print(s)
+  plots_list <- list(
+    C_E = vector(mode = "list", length = length(trials)),
+    D_E = vector(mode = "list", length = length(trials)),
+    C_A = vector(mode = "list", length = length(trials)),
+    D_A = vector(mode = "list", length = length(trials)),
+    C_B = vector(mode = "list", length = length(trials)),
+    D_B = vector(mode = "list", length = length(trials))
+  )
+  
+  t <- 0
+  for (x in cutoffs){
+    filter(x/100, s, frames * length(trials))
+    print(paste(x, "%"))
+    # print(idx)
+    t <- t + 1
+    i <- trials[t]
+    if (x == 0){
+      print(paste("of trial", i))
+      
+      plots_list$C_E[[t]] <- plots_list_by_trial[[idx]]$C_E[[i]]
+      plots_list$D_E[[t]] <- plots_list_by_trial[[idx]]$D_E[[i]]
+      
+      plots_list$C_A[[t]] <- plots_list_by_trial[[idx]]$C_A[[i]]
+      plots_list$D_A[[t]] <- plots_list_by_trial[[idx]]$D_A[[i]]
+      
+      plots_list$C_B[[t]] <- plots_list_by_trial[[idx]]$C_B[[i]]
+      plots_list$D_B[[t]] <- plots_list_by_trial[[idx]]$D_B[[i]]
+      
+    } else {
+      ttl <- paste0(x, "%")
+      txt <- paste0(ttl, ": no contacts")
+      peptide_residue_colors <- peptide_col
+      gen_LUT(s, c("C", "D"), c("E"))
+      plots_list$C_E[[t]] <- plot_contact_hist_preset(s, "C", "E", ttl, null_txt = txt)
+      plots_list$D_E[[t]] <- plot_contact_hist_preset(s, "D", "E", ttl, null_txt = txt)
+      
+      peptide_residue_colors <- mhc_A_col
+      gen_LUT(s, c("C", "D"), c("A"))
+      plots_list$C_A[[t]] <- plot_contact_hist_preset(s, "C", "A", ttl, null_txt = txt)
+      plots_list$D_A[[t]] <- plot_contact_hist_preset(s, "D", "A", ttl, null_txt = txt)
+      
+      peptide_residue_colors <- mhc_B_col
+      gen_LUT(s, c("C", "D"), c("B"))
+      plots_list$C_B[[t]] <- plot_contact_hist_preset(s, "C", "B", ttl, null_txt = txt)
+      plots_list$D_B[[t]] <- plot_contact_hist_preset(s, "D", "B", ttl, null_txt = txt)
+    }
+  }
+  
+  
+  for (y in c("C_E", "D_E", "C_A", "D_A", "C_B", "D_B")){
+    p <- plots_list[[y]]
+    
+    if (length(trials) == 2) {
+      unfiltered <- grobTree(arrangeGrob(p[[1]], p[[2]], nrow = 1), 
+                             rectGrob(gp=gpar(lwd=7, fill="NA", col="green")))
+      good <- grobTree(arrangeGrob(p[[7]], nrow = 1), 
+                       rectGrob(gp=gpar(lwd=7, fill="NA", col="magenta")))
+      grob <- arrangeGrob(unfiltered, p[[3]], p[[4]], p[[5]], p[[6]], good, p[[8]], p[[9]],
+                           layout_matrix = rbind(c(1, 1, 2), c(3, 4, 5), c(6, 7, 8)),
+                           top = textGrob(
+                             paste0("H", s, ", ", name(substr(y, 0, 1)), 
+                                    " to ", name(substr(y, 3, 4))),
+                             gp = gpar(fontface = "bold", fontsize = 25), # graphic parameters for the title
+                             hjust = 0.5, # center the title
+                             x = 0.5, # center the title horizontally
+                             y = +0.5
+                           ))
+    }
+    else if (length(trials) == 3){
+      unfiltered <- grobTree(arrangeGrob(p[[1]], p[[2]], p[[3]], nrow = 1), 
+                             rectGrob(gp=gpar(lwd=7, fill="NA", col="green")))
+      good <- grobTree(arrangeGrob(p[[7]], nrow = 1), 
+                       rectGrob(gp=gpar(lwd=7, fill="NA", col="magenta")))
+      grob <- arrangeGrob(unfiltered, p[[4]], p[[5]], p[[6]], good, p[[8]], p[[9]],
+                           layout_matrix = rbind(c(1, 1, 1), c(2, 3, 4), c(5, 6, 7)),
+                           top = textGrob(
+                             paste0("H", s, ", ", name(substr(y, 0, 1)), 
+                                    " to ", name(substr(y, 3, 4))),
+                             gp = gpar(fontface = "bold", fontsize = 25), # graphic parameters for the title
+                             hjust = 0.5, 
+                             x = 0.5,
+                             y = +0.5
+                           ))
+      
+    }
+    
+    
+    ggsave(paste0("./com_combined/all_cutoffs_trial", paste(trials, collapse = "+"), "/", s, "_", y, ".png"), 
+           plot = grob, device = "png", width = 30, height = 15)
+    
+    print(paste(s, y))
+  }
+}
+
+
+```
+
+```{r, plot one or multiple trials, all chain contacts grouped by TCR}
+suffixes <- c(6:16)
+trials <- c(3)
+#other options:
+# trials <- c(1,2)
+# trials <- c(1)
+frames <- 8000 #frames of simulation per trial
+ruler_time <- frames * length(trials) * 0.2
+
+
+plot_contact_hist_preset <- function(tcr_num, chain1, chain2, combined = TRUE) {
+  text <- paste0("TCR ", ifelse(chain1 == "C", "α", "β"), " chain - ",
+                 ifelse(chain2 == "E", 
+                        "peptide", 
+                        paste0("MHC ", ifelse(chain2 == "A", "α", "β"), " chain")), ": no contacts")
+  if(combined){
+    return(suppressMessages(plot_contact_hist(tcr_num, "TCR", chain1, chain2,  
+                                              ruler.length = ruler_time, 
+                                              ruler.lab="20ns", txt = 12,
+                                              show.legend = TRUE, null_txt_display = text)))
+  } else {
+    return(suppressMessages(plot_contact_hist(tcr_num, "TCR", chain1, chain2,  
+                                              ruler.length = ruler_time / length(trials),
+                                              ruler.lab="20ns", txt = 12,
+                                              show.legend = TRUE, null_txt_display = text)))
+  }
+}
+
+#STEP1: replace "REPLACEME" w/ absolute path to CDR_ranges.csv
+CDR_ranges <- read.csv("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv", header = TRUE)
+
+sapply(trials, function(t){
+  s_name <- paste0("suffixes_", t)
+  assign(s_name, paste0(suffixes, "_", t), envir = .GlobalEnv)
+  s <- mget(s_name, envir = .GlobalEnv)[[1]]
+  
+ #LOAD CONTACT RAW DATA
+  setwd("/Users/julianasteier/Desktop/TCR_Project/namd_400ns_data/TCR_contact/")
+  load_data("contact_all.dat", "new_contact_all", s)
+  
+  #LOAD CONTACT OCCUPANCY
+  load_data_time("contact_AB.dat", "time", s)
+  
+}
+)
+
+shape_new_contact_all(sapply(trials, function(t){paste0(suffixes, "_", t)}))
+
+
+########## combine data from multiple trials #########################
+
+#Average time for labels, keeping contacts with >20% occupancy
+sapply(suffixes, function(s){
+  times <- lapply(trials, function(t){
+    mget(paste0("time", s, "_", t), envir=.GlobalEnv)[[1]]
+  })
+  
+  df <- do.call(bind_rows, times) %>%
+    group_by(across(paste0("V", 1:10))) %>%
+    summarize(
+      V11=round(sum(V11)/length(trials), digits = 1)
+    )
+  
+  assign(paste0("time", s), df %>% dplyr::filter(V11 >= 20), envir=.GlobalEnv)
+  
+})
+
+
+#combine contact tables
+sapply(suffixes, function(suffix){
+  variable_name <- paste0("shaped_new_contact_all", suffix)
+  contacts <- lapply(trials, function(t){
+    mget(paste0(variable_name, "_", t), envir = .GlobalEnv)[[1]]
+  })
+  
+  assign(variable_name, do.call(rbind, contacts))
+})
+
+
+#only keep the contacts that are present (for > 5% occupancy) in every trial
+sapply(suffixes, function(suffix){
+  variable_name <- paste0("shaped_new_contact_all", suffix)
+  contacts <- lapply(trials, function(t){
+    mget(paste0(variable_name, "_", t), envir = .GlobalEnv)[[1]]
+  })
+  output <- do.call(rbind, contacts)
+  frame <- round(frames * 0.05) ## Arbitrary, only Keeps contacts that are >5% occupancy
+  
+  test <- output
+  lvls <- interaction(test$Residue.fct, test$Peptide_Residue.fct, test$Trial)
+  counts <- table(lvls)
+  
+  counts_names <- names(counts)[counts > frame ] #counts of contacts from every trial over frame threshold
+  # in the form [TCR_RES].[pMHC_Res].[trial#]
+  
+  final_names <- table(
+    sapply(counts_names, function(n){
+      pair <- substring(n, 1, str_length(n) - 2)
+      return(pair)
+    })) # summary table of # of trials with the same contact pair
+  
+  final_names <- names(final_names)[final_names == length(trials) ]
+  final_names <- sapply(trials, function(t){paste0(final_names, ".", t)})
+  
+  df <- test[lvls %in% final_names, ]
+  
+  
+  assign(variable_name, df, envir = .GlobalEnv)
+  
+})
+
+################################################
+
+
+filter <- function(x, suffix, frame){
+  variable <- paste0("shaped_new_contact_all", suffix)
+  output <- mget(variable, envir = .GlobalEnv)[[1]]
+  
+  test <- output
+  lvls <- paste(test$Residue.fct, test$Peptide_Residue.fct)
+  counts <- table(lvls)
+  
+  keep <- lvls %in% names(counts)[counts >= frame * x]
+  assign(variable, test[keep, ], envir=.GlobalEnv)
+}
+
+
+############################
+
+shape_data_time("time", c("A", "B", "E"))
+prep_label(suffixes, "connect", label = "time") 
+
+
+cutoffs <- c(60)
+
+for(x in cutoffs){
+  print(paste0(x, "%"))
+  for (s in suffixes){
+    filter(x/100, s, frames * length(trials))
+    
+    peptide_residue_colors <- peptide_col 
+    gen_LUT(s, c("C", "D"), c("E"))
+    C_E <- plot_contact_hist_preset(s, "C", "E")
+    D_E <- plot_contact_hist_preset(s, "D", "E")
+    
+    peptide_residue_colors <- mhc_A_col 
+    gen_LUT(s, c("C", "D"), c("A"))
+    C_A <- plot_contact_hist_preset(s, "C", "A")
+    D_A <- plot_contact_hist_preset(s, "D", "A")
+    
+    peptide_residue_colors <- mhc_B_col 
+    gen_LUT(s, c("C", "D"), c("B"))
+    C_B <- plot_contact_hist_preset(s, "C", "B")
+    D_B <- plot_contact_hist_preset(s, "D", "B")
+    
+    grob <- arrangeGrob(C_E, D_E, C_A, D_A, C_B, D_B, layout_matrix = rbind(c(1, 3, 5), 
+                                                                             c(2, 4, 6)),
+                         top = textGrob(
+                           paste0("H", s, ", all contacts between TCR and pMHC"),
+                           gp = gpar(fontface = "bold", fontsize = 16), # graphic parameters for the title
+                           hjust = 0.5, # center the title
+                           x = 0.5 # center the title horizontally
+                         ))
+    class(grob)
+    print(grob)
+    
+    ggsave(paste0("/Users/julianasteier/Desktop/TCR_Project/namd_400ns_contact_table/TCR_contact", 
+                  paste(trials, collapse = "+"), "/", x, "pct/", 
+                  s, "_", "contact_combined", ".png"), 
+           plot = grob, device = "png", width = 24, height = 9)
+    
+    print(s)
+  }
+}
+
+
+
+```

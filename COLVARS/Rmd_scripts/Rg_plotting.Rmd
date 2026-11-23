@@ -1,0 +1,323 @@
+```{r}
+library(readr)
+library(dplyr)
+library(stringr)
+library(purrr)
+
+# Folder containing your files:
+# 6_1_rg.dat, 7_1_rg.dat, ..., 16_1_rg.dat
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/RMSD/DI_trial1/Rg/"
+
+# Output folder for CSV files
+output_dir <- file.path(input_dir, "rg_csvs/")
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+
+# Find Rg files for TCRs 6 through 16
+rg_files <- list.files(
+  path = input_dir,
+  pattern = "^(0?6|0?7|0?8|0?9|10|11|12|13|14|15|16).*_rg\\.dat$",
+  full.names = TRUE
+)
+
+rg_files
+```
+
+```{r}
+read_rg_file <- function(file_path) {
+  
+  tcr_number <- stringr::str_extract(basename(file_path), "^[0-9]+")
+  
+  readr::read_table(
+    file = file_path,
+    col_names = TRUE,
+    show_col_types = FALSE
+  ) %>%
+    dplyr::rename(
+      Frame = 1,
+      RG = 2
+    ) %>%
+    dplyr::mutate(
+      TCR = paste0("H", as.integer(tcr_number)),
+      source_file = basename(file_path)
+    ) %>%
+    dplyr::select(
+      TCR,
+      Frame,
+      RG,
+      source_file
+    )
+}
+```
+
+```{r}
+# Convert each .dat file into a .csv file
+conversion_summary <- purrr::map_dfr(rg_files, function(file_path) {
+  
+  rg_data <- read_rg_file(file_path)
+  
+  output_name <- stringr::str_replace(
+    basename(file_path),
+    "\\.dat$",
+    ".csv"
+  )
+  
+  output_path <- file.path(output_dir, output_name)
+  
+  readr::write_csv(rg_data, output_path)
+  
+  tibble::tibble(
+    input_file = basename(file_path),
+    output_file = output_name,
+    rows_written = nrow(rg_data)
+  )
+})
+
+conversion_summary
+```
+
+```{r}
+# Optional: write one combined CSV for all 11 TCRs
+combined_rg <- purrr::map_dfr(rg_files, read_rg_file)
+
+combined_output_path <- file.path(output_dir, "all_TCR_rg_combined.csv")
+
+readr::write_csv(combined_rg, combined_output_path)
+
+combined_output_path
+```
+
+```{r rg-summary-table}
+# Create summary table with min, max, and average Rg per TCR
+
+rg_summary_table <- combined_rg %>%
+  dplyr::mutate(
+    # Converts "H6" -> "6"; also works if TCR is already "6"
+    TCR = stringr::str_remove(as.character(TCR), "^H"),
+    TCR = as.integer(TCR)
+  ) %>%
+  dplyr::group_by(TCR) %>%
+  dplyr::summarise(
+    `Min Rg` = min(RG, na.rm = TRUE),
+    `Max Rg` = max(RG, na.rm = TRUE),
+    `Average Rg` = mean(RG, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    `Min Rg` = round(`Min Rg`, 3),
+    `Max Rg` = round(`Max Rg`, 3),
+    `Average Rg` = round(`Average Rg`, 3)
+  ) %>%
+  dplyr::arrange(TCR)
+
+rg_summary_table
+```
+
+```{r save-rg-summary-table}
+rg_summary_output_path <- file.path(output_dir, "Rg_summary_table.csv")
+
+readr::write_csv(rg_summary_table, rg_summary_output_path)
+
+rg_summary_output_path
+```
+
+
+```{r rg-distinct-colors}
+rg_colors <- c(
+  "6**"  = "#E41A1C",  # red
+  "7"    = "#377EB8",  # blue
+  "8"    = "#4DAF4A",  # green
+  "9**"  = "#984EA3",  # purple
+  "10"   = "#FF7F00",  # orange
+  "11*"  = "#A65628",  # brown
+  "12**" = "#F781BF",  # pink
+  "13**" = "#999999",  # gray
+  "14*"  = "#00BFC4",  # cyan
+  "15*"  = "#B3DE69",  # lime
+  "16*"  = "#000000"   # black
+)
+
+
+```
+
+```{r plot-rg-over-frames}
+library(ggplot2)
+
+tcr_label_map <- c(
+  "H6"  = "6**",
+  "H7"  = "7",
+  "H8"  = "8",
+  "H9"  = "9**",
+  "H10" = "10",
+  "H11" = "11*",
+  "H12" = "12**",
+  "H13" = "13**",
+  "H14" = "14*",
+  "H15" = "15*",
+  "H16" = "16*"
+)
+
+# tcr_label_map <- c(
+#     "H6" = "6**",
+#     "H7" = "7",
+#     "H8" = "8",
+#     "H9" = "9**"
+# )
+
+tcr_label_levels <- c(
+  "6**", "7", "8", "9**", "10",
+  "11*", "12**", "13**", "14*", "15*", "16*"
+)
+
+
+# tcr_label_levels <- c(
+#   "5C-C7*", "AND*", "M2-3**", "M4-3**"
+# )
+
+
+combined_rg_plot <- combined_rg %>%
+  dplyr::mutate(
+    TCR = factor(TCR, levels = paste0("H", 6:16)),
+    TCR_label = factor(tcr_label_map[as.character(TCR)], levels = tcr_label_levels)
+  )
+
+rg_plot <- ggplot(
+  combined_rg_plot,
+  aes(x = Frame, y = RG, color = TCR_label)
+) +
+  geom_line(linewidth = 0.65, alpha = 0.95) +
+  scale_color_manual(values = rg_colors) +
+  labs(
+    title = "Radius of Gyration Across TCRs Over Frames",
+    x = "Frame",
+    y = "Radius of Gyration (Å)",
+    color = "TCR"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.position = "right"
+  )
+
+rg_plot
+```
+
+```{r save-combined-rg-plot}
+# Save combined Rg-over-frames plot
+
+combined_rg_plot_path <- file.path(output_dir, "combined_Rg_over_frames.png")
+
+ggsave(
+  filename = combined_rg_plot_path,
+  plot = rg_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+
+combined_rg_plot_path
+```
+
+
+```{r save-rg-plot}
+tcr_groups <- tibble::tibble(
+  TCR = paste0("H", 6:16),
+  TCR_label = c(
+    "6**", "7", "8", "9**", "10",
+    "11*", "12**", "13**", "14*", "15*", "16*"
+  ),
+  group = c(
+    "Double asterisk",
+    "No asterisk",
+    "No asterisk",
+    "Double asterisk",
+    "No asterisk",
+    "Single asterisk",
+    "Double asterisk",
+    "Double asterisk",
+    "Single asterisk",
+    "Single asterisk",
+    "Single asterisk"
+  )
+)
+
+plot_rg_group <- function(group_name, plot_title) {
+  
+  group_tcrs <- tcr_groups %>%
+    dplyr::filter(group == group_name)
+  
+  group_colors <- rg_colors[group_tcrs$TCR_label]
+  
+  plot_data <- combined_rg_plot %>%
+    dplyr::filter(TCR %in% group_tcrs$TCR) %>%
+    dplyr::mutate(
+      TCR_label = factor(TCR_label, levels = group_tcrs$TCR_label)
+    )
+  
+  ggplot(
+    plot_data,
+    aes(x = Frame, y = RG, color = TCR_label)
+  ) +
+    geom_line(linewidth = 0.7, alpha = 0.95) +
+    scale_color_manual(values = group_colors) +
+    labs(
+      title = plot_title,
+      x = "Frame",
+      y = "Radius of Gyration (Å)",
+      color = "TCR"
+    ) +
+    theme_minimal(base_size = 14) +
+    theme(
+      plot.title = element_text(face = "bold"),
+      legend.position = "right"
+    )
+}
+
+rg_double_star_plot <- plot_rg_group(
+  "Double asterisk",
+  "Radius of Gyration for Effective TCRs"
+)
+
+rg_single_star_plot <- plot_rg_group(
+  "Single asterisk",
+  "Radius of Gyration for Intermediate TCRs"
+)
+
+rg_no_star_plot <- plot_rg_group(
+  "No asterisk",
+  "Radius of Gyration for Ineffective TCRs"
+)
+
+rg_double_star_plot
+rg_single_star_plot
+rg_no_star_plot
+```
+
+
+```{r save-rg-group-plots}
+ggsave(
+  filename = file.path(output_dir, "Rg_double_asterisk_TCRs.png"),
+  plot = rg_double_star_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+
+ggsave(
+  filename = file.path(output_dir, "Rg_single_asterisk_TCRs.png"),
+  plot = rg_single_star_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+
+ggsave(
+  filename = file.path(output_dir, "Rg_no_asterisk_TCRs.png"),
+  plot = rg_no_star_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+```
+
+
+
