@@ -1,26 +1,21 @@
 # ============================================================
+# run_sasa_static_interface.tcl
 # Static TCR-pMHC interface SASA
 # molids 0-10 = TCR 06-16
 # Probe radius = 1.4 A
 # ============================================================
 
-set trial 2
+set trial 1
 set tcrs {06 07 08 09 10 11 12 13 14 15 16}
 
-# ----------------------------
 # Static pMHC residues
-# ----------------------------
 
 set mhca "segname AP1 and (resid 32 to 39 or resid 45 to 51 or resid 57 to 69 or resid 79 to 96)"
-
 set mhcb "segname BP1 and (resid 34 to 42 or resid 52 to 59 or resid 63 to 68 or resid 72 to 75 or resid 83 to 108)"
-
 set peptide "segname EP1"
 
-# ----------------------------
 # Static TCR alpha residues
 # CP1 = Chain C
-# ----------------------------
 
 array set tcra {
     06 {resid 45 to 53 or resid 67 to 75 or resid 110 to 121}
@@ -36,10 +31,8 @@ array set tcra {
     16 {resid 46 to 54 or resid 68 to 74 or resid 109 to 118}
 }
 
-# ----------------------------
 # Static TCR beta residues
 # DP1 = Chain D
-# ----------------------------
 
 array set tcrb {
     06 {resid 49 to 53 or resid 69 to 79 or resid 114 to 127}
@@ -55,9 +48,7 @@ array set tcrb {
     16 {resid 43 to 52 or resid 66 to 74 or resid 110 to 118}
 }
 
-# ============================================================
 # SASA calculation
-# ============================================================
 
 for {set m 0} {$m < [llength $tcrs]} {incr m} {
 
