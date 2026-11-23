@@ -51,7 +51,7 @@
 # USER SETTINGS
 # -----------------------------------------------------------------------------
 
-set FEL_ROOT "/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial1/FEL/"
+set FEL_ROOT "/full/path/to/FEL/"
 set TRIAL_ID "1"
 
 set INTERFACE_CUTOFF 4.5

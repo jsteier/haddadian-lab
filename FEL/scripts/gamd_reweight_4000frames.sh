@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # =============================================================================
-# gamd_reweight_segmented_stop4000.sh
+# gamd_reweight_4000frames.sh
 #
 # Process segmented GaMD logs in chronological order and stop after collecting
 # exactly 4,000 frame-matched records.
@@ -11,12 +11,12 @@ set -euo pipefail
 # frames across these same log/DCD segments in the same order.
 #
 # Usage:
-#   bash gamd_reweight_segmented_stop4000.sh \
+#   bash gamd_reweight_4000frames.sh \
 #       FEL_ROOT TCR TRIAL FIRST_LOCAL_DCD_STEP SAVED_STEP_INTERVAL \
 #       LOG1 LOG2 ...
 #
 # Example:
-#   bash gamd_reweight_segmented_stop4000.sh \
+#   bash gamd_reweight_4000frames.sh \
 #       .. 06 1 25000 25000 \
 #       /path/to/npt1.log /path/to/npt2.log ... /path/to/npt9.log
 #
@@ -32,7 +32,7 @@ EXPECTED_TOTAL_FRAMES=4000
 
 if [[ $# -lt 6 ]]; then
     echo "Usage:"
-    echo "  bash gamd_reweight_segmented_stop4000.sh \\"
+    echo "  bash gamd_reweight_4000frames.sh \\"
     echo "      FEL_ROOT TCR TRIAL FIRST_LOCAL_DCD_STEP SAVED_STEP_INTERVAL \\"
     echo "      LOG1 [LOG2 ...]"
     exit 1

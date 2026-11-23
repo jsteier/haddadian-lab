@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# replot_interface_RMSD_vs_TCR_MHC_COM_fixed.sh
+# replot_interface_com.sh
 #
 # FORMAT-ONLY REPLOT OF THE EXISTING FINAL CE2 FEL
 #
@@ -17,7 +17,7 @@
 #   so the whole interpolated surface cannot accidentally become NaN/blank.
 #
 # Run from FEL/scripts:
-#   bash replot_interface_RMSD_vs_TCR_MHC_COM_fixed.sh 06 1
+#   bash replot_interface_com.sh 06 1
 # =============================================================================
 
 set -euo pipefail

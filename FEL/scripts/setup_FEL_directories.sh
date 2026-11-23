@@ -7,7 +7,7 @@ set -euo pipefail
 # Create a clean FEL project for TCR 06-16.
 #
 # Usage:
-#   bash setup_FEL_directories.sh /scratch/.../FEL 3
+#   bash setup_FEL_directories.sh /full/path/to/FEL 3
 #
 # Arguments:
 #   1 = FEL root directory
