@@ -1,0 +1,570 @@
+---
+title: "Poster RMSD Plots by TCR Efficacy"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+
+# ============================================================
+# USER SETTINGS
+# ============================================================
+
+rmsd_dir <- "/Users/julianasteier/Desktop/TCR_Project/restraint/combined/RMSD/wide_interface/trial1/"
+  
+output_dir <- file.path(
+  rmsd_dir,
+  "poster_RMSD_by_efficacy"
+)
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Expected filenames:
+# 6_1_rmsd_check.dat ... 16_1_rmsd_check.dat
+FILE_SUFFIX <- "_1_interface_rmsd.dat"
+
+# ============================================================
+# TIME CONVERSION
+# ============================================================
+
+# "total_duration": scale every file from 0 to TOTAL_SIMULATION_NS
+# "ns_per_frame": multiply each zero-based frame index by NS_PER_FRAME
+TIME_CONVERSION_MODE <- "total_duration"
+
+TOTAL_SIMULATION_NS <- 200
+NS_PER_FRAME <- 0.2
+
+# ============================================================
+# POSTER FORMATTING
+# ============================================================
+
+FIGURE_WIDTH_IN <- 17
+FIGURE_HEIGHT_IN <- 5.5
+FIGURE_DPI <- 400
+
+TRAJECTORY_LINEWIDTH <- 0.85
+TRAJECTORY_ALPHA <- 0.88
+
+TITLE_SIZE <- 30
+AXIS_TITLE_SIZE <- 26
+AXIS_TEXT_SIZE <- 22
+LEGEND_TITLE_SIZE <- 25
+LEGEND_TEXT_SIZE <- 20
+
+Y_AXIS_PADDING_FRACTION <- 0.05
+```
+
+# Metadata and colors
+
+```{r metadata}
+tcr_map <- tibble(
+  tcr_num = as.character(6:16),
+  #tcr_num = as.character(6,7,11),
+  label = c(
+    "6**", "7", "8", "9**", "10", "11*",
+    "12**", "13**", "14*", "15*", "16*"
+  ),
+  efficacy = c(
+    "Effective", "Ineffective", "Ineffective", "Effective",
+    "Ineffective", "Mixed", "Effective", "Effective",
+    "Mixed", "Mixed", "Mixed"
+  )
+)
+
+tcr_colors <- c(
+  "6**"  = "#E41A1C",
+  "7"    = "#377EB8",
+  "8"    = "#4DAF4A",
+  "9**"  = "#984EA3",
+  "10"   = "#FF7F00",
+  "11*"  = "#A65628",
+  "12**" = "#F781BF",
+  "13**" = "#999999",
+  "14*"  = "#00BFC4",
+  "15*"  = "#B3DE69",
+  "16*"  = "#000000"
+)
+
+# Edit only the values on the right to change displayed legend labels.
+tcr_legend_labels <- c(
+  "6**"  = "6**",
+  "7"    = "7",
+  "8"    = "8",
+  "9**"  = "9**",
+  "10"   = "10",
+  "11*"  = "11*",
+  "12**" = "12**",
+  "13**" = "13**",
+  "14*"  = "14*",
+  "15*"  = "15*",
+  "16*"  = "16*"
+)
+
+efficacy_levels <- c(
+  "Effective",
+  "Mixed",
+  "Ineffective"
+)
+```
+
+# Locate files
+
+```{r locate-files}
+expected_files <- tcr_map %>%
+  dplyr::mutate(
+    file_path = file.path(
+      rmsd_dir,
+      paste0(tcr_num, FILE_SUFFIX)
+    ),
+    file_exists = file.exists(file_path)
+  )
+
+knitr::kable(
+  expected_files,
+  caption = "Expected RMSD files"
+)
+
+missing_files <- expected_files %>%
+  dplyr::filter(!file_exists)
+
+if (nrow(missing_files) > 0) {
+  stop(
+    "Missing RMSD files:\n",
+    paste(missing_files$file_path, collapse = "\n"),
+    "\nUpdate rmsd_dir or FILE_SUFFIX."
+  )
+}
+```
+
+# Read RMSD data
+
+```{r read-rmsd}
+read_rmsd_file <- function(file_path, current_tcr) {
+
+  raw_data <- read.table(
+    file = file_path,
+    header = FALSE,
+    comment.char = "#",
+    fill = TRUE,
+    stringsAsFactors = FALSE
+  )
+
+  if (nrow(raw_data) == 0) {
+    stop("No rows found in ", basename(file_path))
+  }
+
+  numeric_data <- raw_data %>%
+    dplyr::mutate(
+      dplyr::across(
+        dplyr::everything(),
+        ~ suppressWarnings(as.numeric(.x))
+      )
+    ) %>%
+    dplyr::select(
+      dplyr::where(~ any(!is.na(.x)))
+    )
+
+  if (ncol(numeric_data) == 0) {
+    stop("No numeric columns found in ", basename(file_path))
+  }
+
+  rmsd_values <- numeric_data[[ncol(numeric_data)]]
+
+  output <- tibble(
+    rmsd = rmsd_values
+  ) %>%
+    dplyr::filter(!is.na(rmsd)) %>%
+    dplyr::mutate(
+      frame_index = dplyr::row_number() - 1L
+    )
+
+  number_of_points <- nrow(output)
+
+  if (number_of_points < 2) {
+    stop("Fewer than two RMSD points in ", basename(file_path))
+  }
+
+  if (TIME_CONVERSION_MODE == "total_duration") {
+
+    output <- output %>%
+      dplyr::mutate(
+        time_ns = frame_index *
+          TOTAL_SIMULATION_NS /
+          (number_of_points - 1)
+      )
+
+  } else if (TIME_CONVERSION_MODE == "ns_per_frame") {
+
+    output <- output %>%
+      dplyr::mutate(
+        time_ns = frame_index * NS_PER_FRAME
+      )
+
+  } else {
+
+    stop(
+      "TIME_CONVERSION_MODE must be 'total_duration' ",
+      "or 'ns_per_frame'."
+    )
+  }
+
+  output %>%
+    dplyr::mutate(
+      tcr_num = current_tcr,
+      source_file = basename(file_path),
+      .before = rmsd
+    )
+}
+
+all_rmsd <- purrr::map2_dfr(
+  expected_files$file_path,
+  expected_files$tcr_num,
+  read_rmsd_file
+) %>%
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) %>%
+  dplyr::mutate(
+    label = factor(
+      label,
+      levels = tcr_map$label
+    ),
+    efficacy = factor(
+      efficacy,
+      levels = efficacy_levels
+    )
+  )
+
+dplyr::glimpse(all_rmsd)
+```
+
+# Check time conversion and ranges
+
+```{r validation}
+trajectory_summary <- all_rmsd %>%
+  dplyr::group_by(
+    tcr_num,
+    label,
+    efficacy,
+    source_file
+  ) %>%
+  dplyr::summarise(
+    number_of_points = dplyr::n(),
+    final_time_ns = max(time_ns, na.rm = TRUE),
+    minimum_rmsd = min(rmsd, na.rm = TRUE),
+    maximum_rmsd = max(rmsd, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  trajectory_summary,
+  digits = 3,
+  caption = "Trajectory and time-conversion check"
+)
+```
+
+# Shared axis limits
+
+```{r shared-axis-limits}
+observed_global_y_max <- max(
+  all_rmsd$rmsd,
+  na.rm = TRUE
+)
+
+shared_y_max <- ceiling(
+  observed_global_y_max *
+    (1 + Y_AXIS_PADDING_FRACTION)
+)
+
+shared_x_max <- max(
+  all_rmsd$time_ns,
+  na.rm = TRUE
+)
+
+cat(
+  "Largest observed RMSD:",
+  round(observed_global_y_max, 3),
+  "angstroms\n"
+)
+
+cat(
+  "Shared y-axis: 0 to",
+  shared_y_max,
+  "angstroms\n"
+)
+
+cat(
+  "Shared x-axis: 0 to",
+  round(shared_x_max, 3),
+  "ns\n"
+)
+```
+
+# Poster theme
+
+```{r poster-theme}
+poster_rmsd_theme <- function() {
+
+  theme_minimal(
+    base_size = AXIS_TEXT_SIZE
+  ) +
+    theme(
+      plot.title = element_text(
+        size = TITLE_SIZE,
+        face = "bold",
+        color = "black",
+        hjust = 0,
+        margin = margin(b = 15)
+      ),
+
+      axis.title.x = element_text(
+        size = AXIS_TITLE_SIZE,
+        face = "plain",
+        color = "black",
+        margin = margin(t = 12)
+      ),
+
+      axis.title.y = element_text(
+        size = AXIS_TITLE_SIZE,
+        face = "plain",
+        color = "black",
+        margin = margin(r = 12)
+      ),
+
+      axis.text.x = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D",
+        margin = margin(t = 6)
+      ),
+
+      axis.text.y = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D",
+        margin = margin(r = 6)
+      ),
+
+      legend.title = element_text(
+        size = LEGEND_TITLE_SIZE,
+        face = "plain",
+        color = "black",
+        margin = margin(b = 8)
+      ),
+
+      legend.text = element_text(
+        size = LEGEND_TEXT_SIZE,
+        color = "black"
+      ),
+
+      legend.position = "right",
+
+      legend.key.height = grid::unit(1.15, "lines"),
+      legend.key.width = grid::unit(2.0, "lines"),
+
+      panel.grid.major = element_line(
+        color = "#E2E2E2",
+        linewidth = 0.9
+      ),
+
+      panel.grid.minor = element_line(
+        color = "#F1F1F1",
+        linewidth = 0.55
+      ),
+
+      panel.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.margin = margin(
+        t = 18,
+        r = 24,
+        b = 18,
+        l = 18
+      )
+    )
+}
+```
+
+# Generate three efficacy plots
+
+```{r plot-by-efficacy, fig.width=15, fig.height=8.5}
+plot_list <- list()
+
+for (current_efficacy in efficacy_levels) {
+
+  plot_data <- all_rmsd %>%
+    dplyr::filter(
+      efficacy == current_efficacy
+    )
+
+  if (nrow(plot_data) == 0) {
+    warning(
+      "No data found for ",
+      current_efficacy
+    )
+    next
+  }
+
+  legend_breaks <- tcr_map$label[
+    tcr_map$label %in%
+      as.character(unique(plot_data$label))
+  ]
+
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = time_ns,
+      y = rmsd,
+      color = label,
+      group = label
+    )
+  ) +
+    geom_line(
+      linewidth = TRAJECTORY_LINEWIDTH,
+      alpha = TRAJECTORY_ALPHA
+    ) +
+
+    scale_color_manual(
+      name = "TCR",
+      values = tcr_colors,
+      breaks = legend_breaks,
+      labels = unname(
+        tcr_legend_labels[legend_breaks]
+      ),
+      drop = TRUE
+    ) +
+
+    scale_x_continuous(
+      limits = c(0, shared_x_max),
+      breaks = scales::pretty_breaks(n = 6),
+      expand = expansion(mult = c(0, 0.01))
+    ) +
+
+    scale_y_continuous(
+      limits = c(0, shared_y_max),
+      breaks = scales::pretty_breaks(n = 6),
+      expand = expansion(mult = c(0, 0))
+    ) +
+
+    labs(
+      title = paste0(
+        "RMSD for ",
+        current_efficacy,
+        " TCRs"
+      ),
+      x = "Time (ns)",
+      y = expression(RMSD~(ring(A)))
+    ) +
+
+    poster_rmsd_theme() +
+
+    guides(
+      color = guide_legend(
+        override.aes = list(
+          linewidth = 1.8,
+          alpha = 1
+        )
+      )
+    )
+
+  plot_list[[current_efficacy]] <- p
+
+  print(p)
+
+  safe_name <- stringr::str_to_lower(
+    current_efficacy
+  )
+
+  ggsave(
+    filename = file.path(
+      output_dir,
+      paste0(
+        "poster_RMSD_E_",
+        safe_name,
+        "_TCRs.png"
+      )
+    ),
+    plot = p,
+    width = FIGURE_WIDTH_IN,
+    height = FIGURE_HEIGHT_IN,
+    dpi = FIGURE_DPI,
+    bg = "white"
+  )
+
+  ggsave(
+    filename = file.path(
+      output_dir,
+      paste0(
+        "poster_RMSD_",
+        safe_name,
+        "_TCRs.pdf"
+      )
+    ),
+    plot = p,
+    width = FIGURE_WIDTH_IN,
+    height = FIGURE_HEIGHT_IN,
+    bg = "white"
+  )
+}
+```
+
+
+# Save plotting data and settings
+
+```{r save-results}
+readr::write_csv(
+  all_rmsd,
+  file.path(
+    output_dir,
+    "poster_RMSD_all_TCRs_plotting_data.csv"
+  )
+)
+
+readr::write_csv(
+  trajectory_summary,
+  file.path(
+    output_dir,
+    "poster_RMSD_trajectory_summary.csv"
+  )
+)
+
+axis_settings <- tibble(
+  observed_global_y_max = observed_global_y_max,
+  shared_y_min = 0,
+  shared_y_max = shared_y_max,
+  shared_x_min_ns = 0,
+  shared_x_max_ns = shared_x_max,
+  time_conversion_mode = TIME_CONVERSION_MODE,
+  total_simulation_ns = TOTAL_SIMULATION_NS,
+  ns_per_frame = NS_PER_FRAME
+)
+
+readr::write_csv(
+  axis_settings,
+  file.path(
+    output_dir,
+    "poster_RMSD_axis_and_time_settings.csv"
+  )
+)
+
+cat(
+  "\nSaved poster-ready files to:\n",
+  normalizePath(output_dir),
+  "\n"
+)
+
+print(list.files(output_dir))
+```
