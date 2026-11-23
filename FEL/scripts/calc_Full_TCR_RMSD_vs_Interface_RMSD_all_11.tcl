@@ -1,7 +1,7 @@
 # Full TCR RMSD vs combined interface RMSD for 11 loaded TCRs
 # Load order: 06 07 08 09 10 11 12 13 14 15 16
 
-set FEL_ROOT "/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial1/FEL/"
+set FEL_ROOT "/full/path/to/FEL/"
 set TRIAL_ID "1"
 set INTERFACE_CUTOFF 4.5
 set FRAME_STEP 1

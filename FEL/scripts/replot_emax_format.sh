@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# replot_CE2_emax_red_absent_white_formatted.sh
+# replot_emax_format.sh
 #
 # Replots an existing crossing-angle x COM CE2 landscape with:
 #   - finite bins at EMAX shown as RED
@@ -8,7 +8,7 @@
 #   - original CE2 values and 0-EMAX scale unchanged
 #
 # Usage from FEL/scripts:
-#   bash replot_CE2_emax_red_absent_white_formatted.sh 1 06
+#   bash replot_emax_format.sh 1 06
 # =============================================================================
 
 set -euo pipefail
@@ -17,7 +17,7 @@ TRIAL="${1:-1}"
 TCR="${2:-06}"
 EMAX=40
 
-FEL_ROOT="/scratch/beagle3/jsteier/TCR_Project/new_di_colvars/analysis/trial${TRIAL}/FEL"
+FEL_ROOT="/full/path/to/analysis/trial${TRIAL}/FEL"
 RESULTS_DIR="${FEL_ROOT}/systems/${TCR}_${TRIAL}/results/Crossing_Angle_vs_TCR_pMHC_COM"
 
 INPUT_XVG="${RESULTS_DIR}/${TCR}_${TRIAL}_Crossing_Angle_vs_TCR_pMHC_COM_FES_CE2.xvg"

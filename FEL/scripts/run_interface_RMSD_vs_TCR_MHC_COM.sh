@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # =============================================================================
-# run_Interface_RMSD_vs_TCR_MHC_COM_FEL.sh
+# run_interface_RMSD_vs_TCR_MHC_COM.sh
 #
 # CE2 GaMD FEL:
 #
@@ -12,12 +12,12 @@ set -euo pipefail
 #
 # Example from FEL/scripts:
 #
-#   bash run_Interface_RMSD_vs_TCR_MHC_COM_FEL.sh .. 06 1
+#   bash run_interface_RMSD_vs_TCR_MHC_COM.sh .. 06 1
 #
 # All 11:
 #
 #   for tcr in 06 07 08 09 10 11 12 13 14 15 16; do
-#       bash run_Interface_RMSD_vs_TCR_MHC_COM_FEL.sh .. "$tcr" 1
+#       bash run_interface_RMSD_vs_TCR_MHC_COM.sh .. "$tcr" 1
 #   done
 #
 # Generate all 11 coordinate files first. The wrapper scans all of them to use
