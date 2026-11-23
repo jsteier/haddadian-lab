@@ -37,6 +37,7 @@ All scripts assume a consistent five-chain TCR–pMHC architecture:
 
 | Stage | Engine | Description |
 |-------|--------|-------------|
+| Structure generation | AlphaFold 3 | Two seeds generated per TCR; the highest-confidence structure is carried forward |
 | Minimization → equilibration | NAMD | Standard relaxation of the solvated complex |
 | NPT equilibration | NAMD | Two sequential NPT stages |
 | Production | GaMD | 200 ns Gaussian-accelerated MD, multiple independent trials per clonotype |
@@ -154,9 +155,13 @@ MMGBSA_base_dir/
 ├── scripts/
 │   ├── build_amber_topologies.py  # CHARMM/NAMD PSF → CHAMBER prmtop (complex/receptor/ligand)
 │   ├── prepare_tcr.py             # Frame selection, interface discovery, GaMD weights
+│   ├── run_one_tcr.sh             # Per-TCR driver: prepare → MMPBSA.py → reweight
+│   ├── reweight_results.py        # GaMD reweighting of totals and per-residue terms
 │   ├── reweight_full_final_results.py
+│   ├── aggregate_trial.py         # Concatenate per-TCR reweighted results + QC
 │   ├── validate_trial.py          # Required-path and CDR-table checks
-│   └── config_get.py              # Config lookup helper for shell/Slurm
+│   ├── config_get.py              # Config lookup helper for shell/Slurm
+│   └── common.py                  # Config loading, path templating, frame/time helpers
 ├── slurm/
 │   ├── mmgbsa_array.sbatch        # One array task per TCR
 │   └── aggregate.sbatch           # Cross-TCR aggregation
@@ -167,7 +172,8 @@ MMGBSA_base_dir/
 └── setup_mmgbsa_env.sh
 ```
 
-`MMGBSA Free Energy Tutorial.pdf` documents the method and its rationale in more detail.
+Step-by-step instructions for running a trial are in
+[`MMGBSA_Free_Energy_Tutorial.md`](MMGBSA_setup/MMGBSA_Free_Energy_Tutorial.md).
 
 ### Method summary
 
@@ -199,8 +205,14 @@ bash bin/preflight_trial.sh trial1
 bash bin/submit_trial.sh trial1
 ```
 
+`submit_trial.sh` sizes a Slurm array from the `tcrs` list and submits one task per clonotype,
+each running `scripts/run_one_tcr.sh` (prepare → full-chain MM/GBSA → interface decomposition →
+GaMD reweighting). A dependent aggregation job then runs `scripts/aggregate_trial.py`, which
+concatenates every TCR's reweighted summary, per-residue decomposition, and QC record into
+`results/combined/`.
+
 Before the first run, set `midway.account`, `midway.partition`, `midway.env_path`,
-`charmm.files`, and the `paths.*` roots in `trials/<trial>/config.yaml` — the committed trial
+`charmm.files`, and the `paths.*` roots in `trials/trial1/config.yaml` — the committed trial
 ships with `<placeholder>` values.
 
 ---

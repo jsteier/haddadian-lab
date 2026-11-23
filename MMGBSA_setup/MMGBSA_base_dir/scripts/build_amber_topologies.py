@@ -49,12 +49,12 @@ Usage
 -----
 Pilot:
   python scripts/build_amber_topologies.py \
-      --config trials/<trial_name>/config.yaml \
+      --config trials/trial1/config.yaml \
       --tcr 06
 
 All:
   python scripts/build_amber_topologies.py \
-      --config trials/<trial_name>/config.yaml \
+      --config trials/trial1/config.yaml \
       --all
 
 Use --force to replace existing outputs.
