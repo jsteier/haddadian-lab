@@ -155,10 +155,12 @@ MMGBSA_base_dir/
 │   ├── build_amber_topologies.py  # CHARMM/NAMD PSF → CHAMBER prmtop (complex/receptor/ligand)
 │   ├── prepare_tcr.py             # Frame selection, interface discovery, GaMD weights
 │   ├── run_one_tcr.sh             # Per-TCR driver: prepare → MMPBSA.py → reweight
+│   ├── reweight_results.py        # GaMD reweighting of totals and per-residue terms
 │   ├── reweight_full_final_results.py
 │   ├── aggregate_trial.py         # Concatenate per-TCR reweighted results + QC
 │   ├── validate_trial.py          # Required-path and CDR-table checks
-│   └── config_get.py              # Config lookup helper for shell/Slurm
+│   ├── config_get.py              # Config lookup helper for shell/Slurm
+│   └── common.py                  # Config loading, path templating, frame/time helpers
 ├── slurm/
 │   ├── mmgbsa_array.sbatch        # One array task per TCR
 │   └── aggregate.sbatch           # Cross-TCR aggregation
@@ -169,7 +171,8 @@ MMGBSA_base_dir/
 └── setup_mmgbsa_env.sh
 ```
 
-`MMGBSA Free Energy Tutorial.pdf` documents the method and its rationale in more detail.
+Step-by-step instructions for running a trial are in
+[`MMGBSA_Free_Energy_Tutorial.md`](MMGBSA_setup/MMGBSA_Free_Energy_Tutorial.md).
 
 ### Method summary
 
