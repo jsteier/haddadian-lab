@@ -58,6 +58,7 @@ canonical ensemble during free-energy analysis.
 ├── SASA/                   # Interface solvent-accessible surface area
 ├── Fit_Angle/              # TCR best-fit axis angle change by least-squares fitting
 ├── FEL/                    # GaMD-reweighted 2D free energy landscapes
+├── COLVARS/                # Colvars restraint definitions for biased simulations
 ├── dynetan/                # Dynamical network analysis (DyNetAn)
 └── MMGBSA_setup/           # GaMD-reweighted MM/GBSA workflow for Slurm
 ```
@@ -90,7 +91,13 @@ fHeavyResPair "06_3_heavy" "(chain A or chain B)" "chain E" 4.5 0 5999
 ```
 
 Outputs: `<prefix>_contact_all.dat`, `<prefix>_contact_AB.dat`, `<prefix>_contact_A.dat`,
-`<prefix>_contact_B.dat`. See
+`<prefix>_contact_B.dat`.
+
+`CDR-pep_dis/run_cdr-p_dis.tcl` is a separate measurement in the same directory: centre-of-geometry
+distances from each CDR loop to the peptide, for all 11 systems loaded in VMD in order `06`→`16`.
+It writes six CSV files per clonotype, `<tcr>_TCR<a|b>_CDR<N>_peptide_COG_distance.csv`.
+
+See
 [`TCR_contact_analysis/README.md`](TCR_contact_analysis/README.md) for per-script arguments, the
 atom sets used by each criterion, and known issues.
 
@@ -120,9 +127,35 @@ Outputs: `##_TCRa_RMSF.csv`, `##_TCRb_RMSF.csv`, `##_MHCa_RMSF.csv`, `##_MHCb_RM
 
 ### Interface SASA — `SASA/`
 
-`run_sasa_interface.tcl` computes per-frame solvent-accessible surface area restricted to the
-TCR–pMHC interface (1.4 Å probe; interface defined as residues with heavy atoms within 4.5 Å
-across the receptor/ligand boundary). Outputs `<tcr>_<trial>_interface_SASA.csv`.
+Both scripts compute per-frame solvent-accessible surface area restricted to the TCR–pMHC
+interface with a 1.4 Å probe, and differ only in how that interface is defined.
+
+| Script | Interface definition | Output |
+|--------|----------------------|--------|
+| `run_sasa_interface.tcl` | Dynamic — residues with heavy atoms within 4.5 Å across the receptor/ligand boundary, re-evaluated every frame | `<tcr>_<trial>_interface_SASA.csv` |
+| `run_sasa_static_interface.tcl` | Static — fixed residue ranges per clonotype, with shared MHC α/β patches, the whole peptide, and per-TCR CDR ranges held constant across all frames | `TCR_<tcr>_<trial>_interface_SASA.csv` |
+
+The static definition keeps the measured surface identical across the trajectory, so changes in SASA
+reflect only conformational change rather than a moving selection.
+
+### Axis-angle change — `Fit_Angle/`
+
+`run_fit_angle.tcl` fits a least-squares axis through the TCR (chains `C`/`D`) and reports how far
+that axis has rotated from its frame-0 orientation. Trajectories must already be loaded in VMD.
+Writes one CSV per loaded molecule, `<name>_angle_change.csv`, with columns
+`frame,time_ns,angle_change_deg`. Frame spacing is set by a variable at the top of the file and must
+match the trajectory write frequency for `time_ns` to be meaningful.
+
+### Free energy landscapes — `FEL/`
+
+GaMD-reweighted two-dimensional free energy landscapes over five collective-variable pairs: CDR
+loops vs peptide RMSD (seven landscapes per TCR), TCR vs MHC RMSD, TCR vs interface RMSD, interface
+RMSD vs TCR–MHC interface COM distance, and TCR–pMHC crossing angle vs COM distance. Coordinates are
+extracted in VMD, GaMD boost potentials are converted to per-frame weights, and `PyReweighting-2D`
+recovers the canonical surface.
+
+See [`FEL/README.md`](FEL/README.md) for the pipeline, directory layout, per-script reference, and
+the placeholder paths that must be set before a run.
 
 ### Dynamical network analysis — `dynetan/`
 
@@ -140,6 +173,28 @@ python TCR_dynetan_traj_proc.py 06 TCR_06_clean_autopsf.psf 06_1_gamd-npt_200ns.
 ```
 
 Results are written to `./<tcr_prefix>_dna/`.
+
+---
+
+### Colvars restraints — `COLVARS/`
+
+Generates [Colvars](https://colvars.github.io/) restraint definitions for biased simulations,
+anchoring the TCR–pMHC docking geometry at a chosen pair of contact residues. Both scripts run
+headless and expect `<prefix>_<trial>_ionized.psf` alongside
+`mini/<prefix>_<trial>_solvated_ionized_centered.pdb`.
+
+| Script | Restraint |
+|--------|-----------|
+| `DI_restraint_colvars.tcl` | Four independent single-Cα positional restraints — MHC chain `A` resid 216, MHC chain `B` resid 221, and one user-specified residue on each of TCR chains `C` and `D`. Each Cα is held near its starting coordinate. |
+| `restraint_COM_group_colvars.tcl` | The same four anchors as mass-weighted group centres of mass — centre residue ± 2 residues, heavy atoms only, `forceConstant = 0.5`, `width = 1.0`, `centers = 0.0`. |
+
+```bash
+vmd -dispdev text -e DI_restraint_colvars.tcl -args 06 C 222 D 263
+```
+
+Each writes `<prefix>_<trial>_DI_restraint.colvars` plus a verification PDB of the restrained atoms,
+so the selection can be checked before launching a simulation. `restraint_COM_group_colvars.tcl`
+takes the trial number from a variable at the top of the file rather than the command line.
 
 ---
 
@@ -230,11 +285,13 @@ ships with `<placeholder>` values.
 
 | Component | Used for |
 |-----------|----------|
-| **VMD** | All `.tcl` contact, RMSD, RMSF, and SASA analysis |
+| **VMD** | All `.tcl` analysis — contacts, RMSD, RMSF, SASA, axis angle, FEL coordinate extraction, and Colvars generation |
 | **NAMD** (GaMD-enabled) | Equilibration and production simulations |
-| **Python 3.11** | DyNetAn and MM/GBSA tooling |
+| **Colvars** | Restraints produced by `COLVARS/` (bundled with NAMD) |
+| **Python 3.11** | DyNetAn, FEL, and MM/GBSA tooling |
 | **AmberTools** | CHAMBER topology conversion, `MMPBSA.py`, `ante-MMPBSA.py` |
 | **MDAnalysis, ParmEd, NumPy, pandas, PyYAML** | Trajectory handling and workflow scripts |
+| **NumPy, SciPy, Matplotlib** | FEL reweighting and figure generation |
 | **DyNetAn, NetworkX, SciPy, NGLView** | Dynamical network analysis |
 | **Slurm** | MM/GBSA job arrays (configured for UChicago Midway) |
 
