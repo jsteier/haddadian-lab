@@ -189,10 +189,12 @@ TCRB = "DP1"
 
 RNG = np.random.default_rng(0)
 
+# Matches the efficacy colours used by the .Rmd notebooks and script 03:
+# effective blue, intermediate grey, ineffective red.
 CLASS_COLOR = {
-    0: "#4C72B0",
-    1: "#CCB974",
-    2: "#DD8452"
+    0: "#E41A1C",
+    1: "#999999",
+    2: "#377EB8"
 }
 
 # Retained/persistent contact threshold
