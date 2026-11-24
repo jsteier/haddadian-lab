@@ -12,7 +12,7 @@ library(purrr)
 ```
 
 ```{r}
-input_dir <- "/full/path/to/TCR_Project/namd_300ns_data/correlation_com_data/COM_pMHC_data/"
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/namd_300ns_data/correlation_com_data/COM_pMHC_data/"
 
 total_frames <- 6000
 min_fraction <- 0.60

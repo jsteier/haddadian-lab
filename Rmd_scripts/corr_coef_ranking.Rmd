@@ -4,7 +4,7 @@ library(dplyr)
 library(tidyr)
 
 # 1. CONFIGURATION
-data_dir <- "/full/path/to/TCR_Project/new_disulf/trial1/DI_correlation/correlation_50pct/"                  # Name of your results directory
+data_dir <- "/Users/julianasteier/Desktop/TCR_Project/new_disulf/trial1/DI_correlation/correlation_50pct/"                  # Name of your results directory
 suffixes <- sprintf("%02d", 6:16)             # Generates character vector: "06", "07", ..., "16"
 
 # MANUALLY UPDATE YOUR THRESHOLDS HERE (Decimals work perfectly now!)

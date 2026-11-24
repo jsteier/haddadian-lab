@@ -13,21 +13,21 @@ library(tidyverse)
 # USER SETTINGS
 # ============================================================
 
-# Folder containing:
+# Folder containing
 # 6_3_contact_AB.dat
 # 7_3_contact_AB.dat
 # ...
 # 16_3_contact_AB.dat
-data_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/hbond_contact/pMHC_hbond_contact/"
+data_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/wildtype_trial1/data/saltbr_contact/pMHC_saltbr_contact/"
 
 # Output folder
-output_dir <- file.path(data_dir, "E7_HSD_contact_tables")
+output_dir <- file.path(data_dir, "E7_LEU_contact_tables")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Target peptide residue
 target_chain <- "E"
 target_resid <- 7
-target_resname <- "HSD"
+target_resname <- "LEU"
 ```
 
 ```{r}
@@ -96,7 +96,7 @@ read_contact_file <- function(file_path) {
   )
 
   # Expected example:
-  # C 115 461 SER - E 7 807 HSD - 49.7 % (2981 frame(s))
+  # C 115 461 SER - E 7 807 LEU - 49.7 % (2981 frame(s))
   parsed <- stringr::str_match(
     raw_lines,
     paste0(
@@ -197,7 +197,7 @@ target_contacts <- all_contacts %>%
     target_resid = target_resid,
     target_amino_acid = target_resname,
 
-    # Select the residue opposite E7 HSD
+    # Select the residue opposite E7 LEU
     interacting_chain = dplyr::if_else(
       target_is_side_1,
       chain_2,
@@ -277,7 +277,7 @@ combined_E7_HSD_table <- target_contacts_unique %>%
 knitr::kable(
   combined_E7_HSD_table,
   digits = 1,
-  caption = "All contacts involving peptide residue E7 HSD"
+  caption = "All contacts involving peptide residue E7 LEU"
 )
 ```
 
@@ -319,14 +319,14 @@ for (current_tcr in tcr_map$tcr_num) {
   )
 
   if (nrow(current_table) == 0) {
-    cat("No contacts with chain E residue 7 HSD were found.\n\n")
+    cat("No contacts with chain E residue 7 LEU were found.\n\n")
   } else {
     print(
       knitr::kable(
         current_table,
         digits = 1,
         caption = paste(
-          "Residues contacting E7 HSD in",
+          "Residues contacting E7 LEU in",
           current_label
         )
       )
@@ -369,7 +369,7 @@ E7_HSD_contact_counts <- target_contacts_unique %>%
 
 knitr::kable(
   E7_HSD_contact_counts,
-  caption = "Number of residues contacting peptide residue E7 HSD"
+  caption = "Number of residues contacting peptide residue E7 LEU"
 )
 ```
 
@@ -379,7 +379,7 @@ readr::write_csv(
   combined_E7_HSD_table,
   file.path(
     output_dir,
-    "all_TCR_E7_HSD_contacts.csv"
+    "all_TCR_E7_LEU_contacts.csv"
   )
 )
 
@@ -388,7 +388,7 @@ readr::write_csv(
   E7_HSD_contact_counts,
   file.path(
     output_dir,
-    "E7_HSD_contact_counts_by_TCR.csv"
+    "E7_LEU_contact_counts_by_TCR.csv"
   )
 )
 
@@ -410,7 +410,7 @@ for (current_tcr in tcr_map$tcr_num) {
     paste0(
       "TCR_",
       current_tcr,
-      "_E7_HSD_contacts.csv"
+      "_E7_LEU_contacts.csv"
     )
   )
 
@@ -421,7 +421,7 @@ for (current_tcr in tcr_map$tcr_num) {
 }
 
 cat(
-  "Saved all E7 HSD contact tables to:\n",
+  "Saved all E7 LEU contact tables to:\n",
   normalizePath(output_dir),
   "\n\n"
 )

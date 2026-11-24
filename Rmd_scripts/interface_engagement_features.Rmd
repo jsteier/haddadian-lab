@@ -37,11 +37,11 @@ library(tidyr)
 # CONFIG
 # ------------------------------------------------------------------------------
 
-INPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/MCC_TCR/trial1/data/final_MCC_goldilocks/interface_engagement/"
+INPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/MCC_TCR/trial1/data/final_MCC_goldilocks/interface_engagement/"
 
 PREFIX <- "polar"
 
-OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/MCC_TCR/trial1/data/final_MCC_goldilocks/interface_engagement/zscore_interface_plots/"
+OUTPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/MCC_TCR/trial1/data/final_MCC_goldilocks/interface_engagement/zscore_interface_plots/"
 
 USE_ZSCORES <- TRUE
 

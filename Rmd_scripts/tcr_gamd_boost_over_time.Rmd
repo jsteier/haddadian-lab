@@ -13,7 +13,7 @@ library(grid)
 # ============================================================
 
 # The R notebook is being run from inside the convergence folder
-BASE_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/convergence/"
+BASE_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/convergence/"
 
 TRIAL_DIRS <- c(
   "1" = "trial1_prod_stats",
