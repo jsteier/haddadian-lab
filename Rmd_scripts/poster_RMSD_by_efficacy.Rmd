@@ -34,8 +34,8 @@ DATASET <- "numbered"
 # Expected filenames, built as <tcr_id><FILE_SUFFIX>:
 #   numbered: 6_1_interface_rmsd.dat ... 16_1_interface_rmsd.dat
 #   mcc:      5C-C7_1_interface_rmsd.dat, AND_1_interface_rmsd.dat, ...
-# MCC-TCR_RMSD_plotting.Rmd matched "*4_interface_rmsd.dat" for its MCC inputs,
-# so set this to "_4_interface_rmsd.dat" if that is the trial you are plotting.
+# The earlier MCC-only notebook matched "*4_interface_rmsd.dat", so set this to
+# "_4_interface_rmsd.dat" if that is the MCC trial you are plotting.
 FILE_SUFFIX <- "_1_interface_rmsd.dat"
 
 # ============================================================
@@ -113,7 +113,7 @@ if (DATASET == "numbered") {
     efficacy = c("Mixed", "Mixed", "Effective", "Effective")
   )
 
-  # Same assignment used by MCC-TCR_RMSD_plotting.Rmd.
+  # Carried over from the earlier MCC-only notebook.
   tcr_colors <- c(
     "5C-C7*" = "#377EB8",
     "AND*"   = "#4DAF4A",
@@ -307,6 +307,7 @@ trajectory_summary <- all_rmsd %>%
     final_time_ns = max(time_ns, na.rm = TRUE),
     minimum_rmsd = min(rmsd, na.rm = TRUE),
     maximum_rmsd = max(rmsd, na.rm = TRUE),
+    mean_rmsd = mean(rmsd, na.rm = TRUE),
     .groups = "drop"
   )
 
