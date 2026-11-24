@@ -20,7 +20,7 @@ library(grid)
 # ├── ...
 # ├── TCR_16_1/dV.dat
 #
-BASE_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/convergence/trial3_prod_stats/"
+BASE_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/convergence/trial3_prod_stats/"
 
 # ------------------------------------------------------------
 # TRIAL TO PLOT

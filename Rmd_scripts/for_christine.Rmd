@@ -45,7 +45,7 @@ load_data <- function(filename_generic, variable_generic, suffixes) {
 ```{r}
 #STEP4: replace path with your own, to folder containing #contact_all.dat files
 setwd("REPLACE ME")
-#example: setwd("C:/Users/lwuu2/OneDrive/Documents/DMS/TCR/all_TCR_complex/Analysis/new_contact_map")
+#example: setwd("/full/path/to/TCR/all_TCR_complex/Analysis/new_contact_map")
 
 #STEP5: run this chunk
 
@@ -233,7 +233,7 @@ gen_ruler <- function(occurance, last_res_factor){
 #         then run the code chunk
 
 setwd("REPLACEME")
-setwd("C:/Users/lwuu2/OneDrive/Documents/DMS/TCR/all_TCR_complex/Analysis/new_contact_map/mean_contact_time/")
+setwd("/full/path/to/TCR/all_TCR_complex/Analysis/new_contact_map/mean_contact_time/")
 
 load_data <- function(filename_generic, variable_generic, suffixes) {
   for (suffix in suffixes) {
@@ -593,7 +593,7 @@ plot_contact_hist(6, "TCR", "D")
 #STEP19: replace path with desired folder where you want to save your graphs
 path <- "REPLACEME"
 #example: 
-#path <- "C:/Users/lwuu2/OneDrive/Documents/DMS/TCR/all_TCR_complex/Analysis/new_contact_map/corr_labeled/"
+#path <- "/full/path/to/TCR/all_TCR_complex/Analysis/new_contact_map/corr_labeled/"
 
 #STEP20: run chunk to save graphs as PNG files
 for (i in suffixes){
