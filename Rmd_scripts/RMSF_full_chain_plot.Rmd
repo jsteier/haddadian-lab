@@ -1,0 +1,1372 @@
+---
+title: "Chain-Specific RMSF Plots"
+subtitle: "TCRα, TCRβ, MHCα, MHCβ, and peptide"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: show
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+
+options(
+  dplyr.summarise.inform = FALSE,
+  scipen = 999
+)
+```
+
+# Overview
+
+This notebook reads the chain-specific RMSF CSV files produced by
+`chain_rmsf_all_components.tcl`.
+
+Expected filenames include:
+
+```text
+06_TCRa_RMSF.csv
+06_TCRb_RMSF.csv
+06_MHCa_RMSF.csv
+06_MHCb_RMSF.csv
+06_peptide_RMSF.csv
+...
+16_peptide_RMSF.csv
+```
+
+It generates **five separate chain plots for each plotting mode**:
+
+1. **All TCRs, colored by individual TCR**
+2. **All TCRs, colored by efficacy**
+3. **Effective TCRs only, colored by individual TCR**
+4. **Mixed TCRs only, colored by individual TCR**
+5. **Ineffective TCRs only, colored by individual TCR**
+
+Therefore, with all five components available, the notebook produces:
+
+```text
+5 components × 5 plotting modes = 25 plots
+```
+
+For TCRα and TCRβ, CDR1/CDR2/CDR3 regions are shaded and labeled.
+
+Because the exact CDR residue boundaries differ slightly among TCRs, the
+background shading uses the **cohort-wide CDR envelope**:
+
+```text
+left edge  = smallest start residue among TCRs 06–16
+right edge = largest end residue among TCRs 06–16
+```
+
+The exact TCR-specific ranges are retained in the `cdr_ranges` table below.
+
+# 1. Configuration
+
+```{r configuration}
+# =============================================================================
+# USER SETTINGS
+# =============================================================================
+
+# Folder containing all chain-specific RMSF CSV files.
+INPUT_DIR <- "/full/path/to/TCR_Project/low_fc/data/RMSF/ca_ref_RMSF_full_chain/"
+
+# Folder where all plots will be written.
+OUTPUT_DIR <- file.path(
+  INPUT_DIR,
+  "chain_RMSF_int_plots"
+)
+
+dir.create(
+  OUTPUT_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Save settings.
+SAVE_PNG <- TRUE
+SAVE_PDF <- TRUE
+
+FIGURE_WIDTH_IN <- 14
+FIGURE_HEIGHT_IN <- 8.5
+FIGURE_DPI <- 400
+
+# Plot appearance.
+LINE_WIDTH <- 0.95
+LINE_ALPHA <- 0.82
+POINT_SIZE <- 2.1
+POINT_ALPHA <- 0.88
+
+TITLE_SIZE <- 29
+AXIS_TITLE_SIZE <- 24
+AXIS_TEXT_SIZE <- 18
+LEGEND_TITLE_SIZE <- 21
+LEGEND_TEXT_SIZE <- 18
+
+# Add this fraction of vertical padding above the largest RMSF value.
+Y_AXIS_PADDING_FRACTION <- 0.07
+
+# CDR shading opacity.
+CDR_SHADE_ALPHA <- 0.35
+
+# Place CDR labels at this fraction of the plot's y maximum.
+CDR_LABEL_Y_FRACTION <- 0.965
+```
+
+# 2. TCR labels, efficacy groups, and colors
+
+These individual-TCR colors match the previous RMSF/RMSD plotting palette.
+
+```{r metadata}
+tcr_map <- tibble::tibble(
+  tcr_num = stringr::str_pad(
+    as.character(6:16),
+    width = 2,
+    pad = "0"
+  ),
+
+  label = c(
+    "6**",
+    "7",
+    "8",
+    "9**",
+    "10",
+    "11*",
+    "12**",
+    "13**",
+    "14*",
+    "15*",
+    "16*"
+  ),
+
+  efficacy = c(
+    "Effective",
+    "Ineffective",
+    "Ineffective",
+    "Effective",
+    "Ineffective",
+    "Mixed",
+    "Effective",
+    "Effective",
+    "Mixed",
+    "Mixed",
+    "Mixed"
+  )
+)
+
+tcr_colors <- c(
+  "6**"  = "#E41A1C",
+  "7"    = "#377EB8",
+  "8"    = "#4DAF4A",
+  "9**"  = "#984EA3",
+  "10"   = "#FF7F00",
+  "11*"  = "#A65628",
+  "12**" = "#F781BF",
+  "13**" = "#999999",
+  "14*"  = "#00BFC4",
+  "15*"  = "#B3DE69",
+  "16*"  = "#000000"
+)
+
+# Project efficacy colors:
+efficacy_colors <- c(
+  "Effective"   = "#377EB8",
+  "Mixed"       = "#999999",
+  "Ineffective" = "#E41A1C"
+)
+
+efficacy_levels <- c(
+  "Effective",
+  "Mixed",
+  "Ineffective"
+)
+
+component_order <- c(
+  "TCRa",
+  "TCRb",
+  "MHCa",
+  "MHCb",
+  "peptide"
+)
+
+component_labels <- c(
+  "TCRa"    = "TCRα",
+  "TCRb"    = "TCRβ",
+  "MHCa"    = "MHCα",
+  "MHCb"    = "MHCβ",
+  "peptide" = "Peptide"
+)
+```
+
+# 3. TCR-specific CDR ranges
+
+```{r cdr-ranges}
+cdr_ranges <- tribble(
+  ~tcr_num, ~component, ~loop,   ~start_resid, ~end_resid,
+
+  "06", "TCRa", "CDR1α", 47, 51,
+  "06", "TCRa", "CDR2α", 69, 73,
+  "06", "TCRa", "CDR3α", 108, 121,
+  "06", "TCRb", "CDR1β", 49, 53,
+  "06", "TCRb", "CDR2β", 71, 76,
+  "06", "TCRb", "CDR3β", 113, 127,
+
+  "07", "TCRa", "CDR1α", 53, 58,
+  "07", "TCRa", "CDR2α", 76, 82,
+  "07", "TCRa", "CDR3α", 116, 129,
+  "07", "TCRb", "CDR1β", 49, 53,
+  "07", "TCRb", "CDR2β", 71, 76,
+  "07", "TCRb", "CDR3β", 113, 127,
+
+  "08", "TCRa", "CDR1α", 47, 51,
+  "08", "TCRa", "CDR2α", 69, 73,
+  "08", "TCRa", "CDR3α", 107, 118,
+  "08", "TCRb", "CDR1β", 45, 49,
+  "08", "TCRb", "CDR2β", 67, 72,
+  "08", "TCRb", "CDR3β", 109, 121,
+
+  "09", "TCRa", "CDR1α", 46, 51,
+  "09", "TCRa", "CDR2α", 69, 75,
+  "09", "TCRa", "CDR3α", 109, 121,
+  "09", "TCRb", "CDR1β", 45, 49,
+  "09", "TCRb", "CDR2β", 67, 72,
+  "09", "TCRb", "CDR3β", 109, 124,
+
+  "10", "TCRa", "CDR1α", 47, 53,
+  "10", "TCRa", "CDR2α", 71, 78,
+  "10", "TCRa", "CDR3α", 112, 125,
+  "10", "TCRb", "CDR1β", 44, 48,
+  "10", "TCRb", "CDR2β", 66, 71,
+  "10", "TCRb", "CDR3β", 108, 123,
+
+  "11", "TCRa", "CDR1α", 47, 51,
+  "11", "TCRa", "CDR2α", 69, 73,
+  "11", "TCRa", "CDR3α", 108, 121,
+  "11", "TCRb", "CDR1β", 49, 53,
+  "11", "TCRb", "CDR2β", 71, 76,
+  "11", "TCRb", "CDR3β", 113, 127,
+
+  "12", "TCRa", "CDR1α", 47, 51,
+  "12", "TCRa", "CDR2α", 69, 73,
+  "12", "TCRa", "CDR3α", 108, 121,
+  "12", "TCRb", "CDR1β", 49, 53,
+  "12", "TCRb", "CDR2β", 71, 76,
+  "12", "TCRb", "CDR3β", 113, 127,
+
+  "13", "TCRa", "CDR1α", 45, 50,
+  "13", "TCRa", "CDR2α", 68, 75,
+  "13", "TCRa", "CDR3α", 109, 121,
+  "13", "TCRb", "CDR1β", 44, 49,
+  "13", "TCRb", "CDR2β", 67, 71,
+  "13", "TCRb", "CDR3β", 108, 121,
+
+  "14", "TCRa", "CDR1α", 47, 51,
+  "14", "TCRa", "CDR2α", 69, 73,
+  "14", "TCRa", "CDR3α", 108, 121,
+  "14", "TCRb", "CDR1β", 49, 53,
+  "14", "TCRb", "CDR2β", 71, 76,
+  "14", "TCRb", "CDR3β", 113, 127,
+
+  "15", "TCRa", "CDR1α", 45, 50,
+  "15", "TCRa", "CDR2α", 68, 75,
+  "15", "TCRa", "CDR3α", 109, 121,
+  "15", "TCRb", "CDR1β", 44, 49,
+  "15", "TCRb", "CDR2β", 67, 71,
+  "15", "TCRb", "CDR3β", 108, 121,
+
+  "16", "TCRa", "CDR1α", 47, 51,
+  "16", "TCRa", "CDR2α", 69, 73,
+  "16", "TCRa", "CDR3α", 108, 119,
+  "16", "TCRb", "CDR1β", 44, 49,
+  "16", "TCRb", "CDR2β", 67, 71,
+  "16", "TCRb", "CDR3β", 108, 119
+)
+
+# Cohort-wide shading envelopes used on all TCRα/TCRβ plots.
+cdr_envelopes <- cdr_ranges |>
+  dplyr::group_by(
+    component,
+    loop
+  ) |>
+  dplyr::summarise(
+    xmin = min(start_resid),
+    xmax = max(end_resid),
+    .groups = "drop"
+  ) |>
+  dplyr::mutate(
+    xmid = (xmin + xmax) / 2
+  )
+
+cdr_envelopes
+```
+
+# 4. Locate the RMSF files
+
+Both `06_TCRa_RMSF.csv` and `6_TCRa_RMSF.csv` are accepted. TCR IDs are
+standardized internally to two digits.
+
+```{r locate-files}
+file_pattern <- paste0(
+  "^(0?[6-9]|1[0-6])_",
+  "(TCRa|TCRb|MHCa|MHCb|peptide)",
+  "_RMSF\\.csv$"
+)
+
+rmsf_files <- list.files(
+  path = INPUT_DIR,
+  pattern = file_pattern,
+  full.names = TRUE
+)
+
+if (length(rmsf_files) == 0) {
+  stop(
+    "No chain RMSF files were found in:\n",
+    INPUT_DIR,
+    "\nExpected names such as 06_TCRa_RMSF.csv."
+  )
+}
+
+file_inventory <- tibble::tibble(
+  source_file = basename(rmsf_files),
+  file_path = rmsf_files
+) |>
+  dplyr::mutate(
+    tcr_num = stringr::str_pad(
+      stringr::str_extract(
+        source_file,
+        "^[0-9]+"
+      ),
+      width = 2,
+      pad = "0"
+    ),
+
+    component_from_name = stringr::str_match(
+      source_file,
+      "^[0-9]+_(TCRa|TCRb|MHCa|MHCb|peptide)_RMSF\\.csv$"
+    )[, 2]
+  ) |>
+  dplyr::arrange(
+    match(
+      tcr_num,
+      tcr_map$tcr_num
+    ),
+    match(
+      component_from_name,
+      component_order
+    )
+  )
+
+knitr::kable(
+  file_inventory,
+  caption = "Chain RMSF files included in this plotting run"
+)
+```
+
+# 5. Read and validate the RMSF data
+
+The Tcl output is expected to contain:
+
+```text
+TCR,component,chain,segname,resid,resname,atom_name,rmsf_A
+```
+
+```{r read-data}
+required_columns <- c(
+  "TCR",
+  "component",
+  "chain",
+  "segname",
+  "resid",
+  "resname",
+  "atom_name",
+  "rmsf_A"
+)
+
+read_chain_rmsf <- function(
+  file_path
+) {
+
+  current_data <- readr::read_csv(
+    file_path,
+    show_col_types = FALSE,
+    name_repair = "unique"
+  )
+
+  missing_columns <- setdiff(
+    required_columns,
+    names(current_data)
+  )
+
+  if (length(missing_columns) > 0) {
+    stop(
+      "Missing columns in ",
+      basename(file_path),
+      ":\n",
+      paste(
+        missing_columns,
+        collapse = ", "
+      )
+    )
+  }
+
+  filename_tcr <- stringr::str_pad(
+    stringr::str_extract(
+      basename(file_path),
+      "^[0-9]+"
+    ),
+    width = 2,
+    pad = "0"
+  )
+
+  filename_component <- stringr::str_match(
+    basename(file_path),
+    "^[0-9]+_3_(TCRa|TCRb|MHCa|MHCb|peptide)_RMSF\\.csv$"
+  )[, 2]
+
+  current_data |>
+    dplyr::transmute(
+      tcr_num = filename_tcr,
+      # TCR = as.character(.data$chain),
+      # trial = as.character(.data$chain),
+      component = filename_component,
+      chain = as.character(.data$chain),
+      segname = as.character(.data$segname),
+      resid = as.character(.data$resid),
+      resid_numeric = readr::parse_number(
+        as.character(.data$resid)
+      ),
+      resname = as.character(.data$resname),
+      atom_name = as.character(.data$atom_name),
+      rmsf_A = as.numeric(.data$rmsf_A),
+      source_file = basename(file_path)
+    )
+}
+
+rmsf_raw <- purrr::map_dfr(
+  rmsf_files,
+  read_chain_rmsf
+)
+
+if (any(is.na(rmsf_raw$resid_numeric))) {
+  stop(
+    "At least one residue identifier could not be converted to a numeric residue number."
+  )
+}
+
+if (any(is.na(rmsf_raw$rmsf_A))) {
+  stop(
+    "At least one RMSF value could not be converted to numeric."
+  )
+}
+
+unknown_tcrs <- setdiff(
+  unique(rmsf_raw$tcr_num),
+  tcr_map$tcr_num
+)
+
+if (length(unknown_tcrs) > 0) {
+  stop(
+    "Unsupported TCR IDs found: ",
+    paste(
+      unknown_tcrs,
+      collapse = ", "
+    )
+  )
+}
+
+unknown_components <- setdiff(
+  unique(rmsf_raw$component),
+  component_order
+)
+
+if (length(unknown_components) > 0) {
+  stop(
+    "Unsupported components found: ",
+    paste(
+      unknown_components,
+      collapse = ", "
+    )
+  )
+}
+```
+
+# 6. Prepare plotting data
+
+```{r prepare-data}
+rmsf_data <- rmsf_raw |>
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) |>
+  dplyr::mutate(
+    label = factor(
+      label,
+      levels = tcr_map$label
+    ),
+
+    efficacy = factor(
+      efficacy,
+      levels = efficacy_levels
+    ),
+
+    component = factor(
+      component,
+      levels = component_order
+    )
+  ) |>
+  dplyr::arrange(
+    component,
+    label,
+    resid_numeric
+  )
+
+coverage_table <- rmsf_data |>
+  dplyr::group_by(
+    tcr_num,
+    label,
+    efficacy,
+    component
+  ) |>
+  dplyr::summarise(
+    n_residues = dplyr::n(),
+    first_resid = min(
+      resid_numeric,
+      na.rm = TRUE
+    ),
+    last_resid = max(
+      resid_numeric,
+      na.rm = TRUE
+    ),
+    mean_rmsf_A = mean(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+    max_rmsf_A = max(
+      rmsf_A,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  coverage_table,
+  digits = 3,
+  caption = "Residue coverage and RMSF summary by TCR and chain"
+)
+```
+
+# 7. Shared RMSF y-axis
+
+All 25 figures use the same y-axis so visual differences are comparable.
+
+```{r axis-limits}
+round_up_to <- function(
+  value,
+  increment = 0.5
+) {
+  ceiling(
+    value / increment
+  ) * increment
+}
+
+observed_y_max <- max(
+  rmsf_data$rmsf_A,
+  na.rm = TRUE
+)
+
+shared_y_max <- round_up_to(
+  observed_y_max *
+    (1 + Y_AXIS_PADDING_FRACTION),
+  increment = 0.5
+)
+
+cat(
+  "Largest observed RMSF:",
+  round(
+    observed_y_max,
+    3
+  ),
+  "Å\n"
+)
+
+cat(
+  "Shared y-axis:",
+  0,
+  "to",
+  shared_y_max,
+  "Å\n"
+)
+```
+
+# 8. Plot theme
+
+```{r plot-theme}
+chain_rmsf_theme <- function() {
+
+  theme_minimal(
+    base_size = AXIS_TEXT_SIZE
+  ) +
+    theme(
+      plot.title = element_text(
+        size = TITLE_SIZE,
+        face = "bold",
+        color = "black",
+        hjust = 0,
+        margin = margin(
+          b = 14
+        )
+      ),
+
+      plot.subtitle = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D",
+        margin = margin(
+          b = 10
+        )
+      ),
+
+      axis.title.x = element_text(
+        size = AXIS_TITLE_SIZE,
+        color = "black",
+        margin = margin(
+          t = 12
+        )
+      ),
+
+      axis.title.y = element_text(
+        size = AXIS_TITLE_SIZE,
+        color = "black",
+        margin = margin(
+          r = 12
+        )
+      ),
+
+      axis.text.x = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D"
+      ),
+
+      axis.text.y = element_text(
+        size = AXIS_TEXT_SIZE,
+        color = "#4D4D4D"
+      ),
+
+      legend.title = element_text(
+        size = LEGEND_TITLE_SIZE,
+        color = "black"
+      ),
+
+      legend.text = element_text(
+        size = LEGEND_TEXT_SIZE,
+        color = "black"
+      ),
+
+      legend.position = "right",
+
+      panel.grid.major = element_line(
+        color = "#E2E2E2",
+        linewidth = 0.85
+      ),
+
+      panel.grid.minor = element_line(
+        color = "#F2F2F2",
+        linewidth = 0.5
+      ),
+
+      panel.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.margin = margin(
+        t = 18,
+        r = 24,
+        b = 18,
+        l = 18
+      )
+    )
+}
+```
+
+# 9. CDR shading helper
+
+Shading is added only to `TCRa` and `TCRb`.
+
+The three CDR regions use distinct neutral background shades so they remain
+visible without competing with the line colors.
+
+```{r cdr-shading-helper}
+cdr_fill_colors <- c(
+  "CDR1α" = "#D9EAF7",
+  "CDR2α" = "#E8E0F3",
+  "CDR3α" = "#FCE8D5",
+  "CDR1β" = "#D9EAF7",
+  "CDR2β" = "#E8E0F3",
+  "CDR3β" = "#FCE8D5"
+)
+
+add_cdr_regions <- function(
+  plot_object,
+  component_name,
+  y_max
+) {
+
+  if (!component_name %in% c(
+    "TCRa",
+    "TCRb"
+  )) {
+    return(
+      plot_object
+    )
+  }
+
+  current_regions <- cdr_envelopes |>
+    dplyr::filter(
+      component == component_name
+    )
+
+  plot_object +
+    geom_rect(
+      data = current_regions,
+      aes(
+        xmin = xmin - 0.5,
+        xmax = xmax + 0.5,
+        ymin = -Inf,
+        ymax = Inf,
+        fill = loop
+      ),
+      inherit.aes = FALSE,
+      alpha = CDR_SHADE_ALPHA,
+      color = NA,
+      show.legend = FALSE
+    ) +
+
+    geom_text(
+      data = current_regions,
+      aes(
+        x = xmid,
+        y = y_max *
+          CDR_LABEL_Y_FRACTION,
+        label = loop
+      ),
+      inherit.aes = FALSE,
+      size = 5.0,
+      fontface = "bold",
+      color = "#333333",
+      vjust = 1
+    ) +
+
+    scale_fill_manual(
+      values = cdr_fill_colors,
+      guide = "none"
+    )
+}
+```
+
+# 10. Plot-saving helper
+
+```{r save-helper}
+save_chain_plot <- function(
+  plot_object,
+  file_stem
+) {
+
+  if (SAVE_PNG) {
+    ggsave(
+      filename = paste0(
+        file_stem,
+        ".png"
+      ),
+      plot = plot_object,
+      width = FIGURE_WIDTH_IN,
+      height = FIGURE_HEIGHT_IN,
+      dpi = FIGURE_DPI,
+      bg = "white"
+    )
+  }
+
+  if (SAVE_PDF) {
+    ggsave(
+      filename = paste0(
+        file_stem,
+        ".pdf"
+      ),
+      plot = plot_object,
+      width = FIGURE_WIDTH_IN,
+      height = FIGURE_HEIGHT_IN,
+      bg = "white"
+    )
+  }
+}
+```
+
+# 11. Helper: plot one chain colored by individual TCR
+
+```{r tcr-color-helper}
+plot_component_by_tcr <- function(
+  component_name,
+  plot_data,
+  title_text,
+  subtitle_text = NULL
+) {
+
+  current_data <- plot_data |>
+    dplyr::filter(
+      as.character(component) ==
+        component_name
+    )
+
+  if (nrow(current_data) == 0) {
+    return(NULL)
+  }
+
+  present_labels <- tcr_map$label[
+    tcr_map$label %in%
+      as.character(
+        unique(
+          current_data$label
+        )
+      )
+  ]
+
+  p <- ggplot(
+    current_data,
+    aes(
+      x = resid_numeric,
+      y = rmsf_A,
+      color = label,
+      group = label
+    )
+  )
+
+  # Add shading FIRST, so trajectories remain clearly visible above it.
+  p <- add_cdr_regions(
+    p,
+    component_name,
+    shared_y_max
+  )
+
+  p +
+    geom_line(
+      linewidth = LINE_WIDTH,
+      alpha = LINE_ALPHA
+    ) +
+
+    geom_point(
+      size = POINT_SIZE,
+      alpha = POINT_ALPHA
+    ) +
+
+    scale_color_manual(
+      name = "TCR",
+      values = tcr_colors,
+      breaks = present_labels,
+      drop = TRUE
+    ) +
+
+    scale_x_continuous(
+      breaks = scales::pretty_breaks(
+        n = 8
+      ),
+      expand = expansion(
+        mult = c(
+          0.02,
+          0.02
+        )
+      )
+    ) +
+
+    scale_y_continuous(
+      limits = c(
+        0,
+        shared_y_max
+      ),
+      breaks = scales::pretty_breaks(
+        n = 6
+      ),
+      expand = expansion(
+        mult = c(
+          0,
+          0
+        )
+      )
+    ) +
+
+    labs(
+      title = title_text,
+      subtitle = subtitle_text,
+      x = "Residue number",
+      y = expression(
+        RMSF~(ring(A))
+      )
+    ) +
+
+    chain_rmsf_theme() +
+
+    guides(
+      color = guide_legend(
+        override.aes = list(
+          linewidth = 1.8,
+          size = 3.2,
+          alpha = 1
+        )
+      )
+    )
+}
+```
+
+# 12. Helper: plot one chain colored by efficacy
+
+```{r efficacy-color-helper}
+plot_component_by_efficacy <- function(
+  component_name,
+  plot_data,
+  title_text,
+  subtitle_text = NULL
+) {
+
+  current_data <- plot_data |>
+    dplyr::filter(
+      as.character(component) ==
+        component_name
+    )
+
+  if (nrow(current_data) == 0) {
+    return(NULL)
+  }
+
+  present_efficacy <- efficacy_levels[
+    efficacy_levels %in%
+      as.character(
+        unique(
+          current_data$efficacy
+        )
+      )
+  ]
+
+  p <- ggplot(
+    current_data,
+    aes(
+      x = resid_numeric,
+      y = rmsf_A,
+      color = efficacy,
+      group = label
+    )
+  )
+
+  # Add shading FIRST, then draw trajectories.
+  p <- add_cdr_regions(
+    p,
+    component_name,
+    shared_y_max
+  )
+
+  p +
+    geom_line(
+      linewidth = LINE_WIDTH,
+      alpha = LINE_ALPHA
+    ) +
+
+    geom_point(
+      size = POINT_SIZE,
+      alpha = POINT_ALPHA
+    ) +
+
+    scale_color_manual(
+      name = "Efficacy",
+      values = efficacy_colors,
+      breaks = present_efficacy,
+      drop = TRUE
+    ) +
+
+    scale_x_continuous(
+      breaks = scales::pretty_breaks(
+        n = 8
+      ),
+      expand = expansion(
+        mult = c(
+          0.02,
+          0.02
+        )
+      )
+    ) +
+
+    scale_y_continuous(
+      limits = c(
+        0,
+        shared_y_max
+      ),
+      breaks = scales::pretty_breaks(
+        n = 6
+      ),
+      expand = expansion(
+        mult = c(
+          0,
+          0
+        )
+      )
+    ) +
+
+    labs(
+      title = title_text,
+      subtitle = subtitle_text,
+      x = "Residue number",
+      y = expression(
+        RMSF~(ring(A))
+      )
+    ) +
+
+    chain_rmsf_theme() +
+
+    guides(
+      color = guide_legend(
+        override.aes = list(
+          linewidth = 1.8,
+          size = 3.2,
+          alpha = 1
+        )
+      )
+    )
+}
+```
+
+# 13. Output folders
+
+```{r output-folders}
+all_by_tcr_dir <- file.path(
+  OUTPUT_DIR,
+  "01_all_TCRs_colored_by_TCR"
+)
+
+all_by_efficacy_dir <- file.path(
+  OUTPUT_DIR,
+  "02_all_TCRs_colored_by_efficacy"
+)
+
+effective_dir <- file.path(
+  OUTPUT_DIR,
+  "03_effective_TCRs_colored_by_TCR"
+)
+
+mixed_dir <- file.path(
+  OUTPUT_DIR,
+  "04_mixed_TCRs_colored_by_TCR"
+)
+
+ineffective_dir <- file.path(
+  OUTPUT_DIR,
+  "05_ineffective_TCRs_colored_by_TCR"
+)
+
+purrr::walk(
+  c(
+    all_by_tcr_dir,
+    all_by_efficacy_dir,
+    effective_dir,
+    mixed_dir,
+    ineffective_dir
+  ),
+  ~ dir.create(
+    .x,
+    recursive = TRUE,
+    showWarnings = FALSE
+  )
+)
+```
+
+# 14. Generate all TCR plots colored by individual TCR
+
+Five plots are produced:
+
+```text
+TCRα
+TCRβ
+MHCα
+MHCβ
+Peptide
+```
+
+```{r generate-all-by-tcr, fig.width=14, fig.height=8.5}
+all_by_tcr_plots <- list()
+
+for (current_component in component_order) {
+
+  display_component <- unname(
+    component_labels[
+      current_component
+    ]
+  )
+
+  current_plot <- plot_component_by_tcr(
+    component_name = current_component,
+    plot_data = rmsf_data,
+    title_text = paste0(
+      display_component,
+      " RMSF — All TCRs"
+    ),
+#    subtitle_text = "Colored by individual TCR"
+  )
+
+  if (is.null(current_plot)) {
+    next
+  }
+
+  all_by_tcr_plots[[current_component]] <- list(current_plot)
+
+  print(
+    current_plot
+  )
+
+  save_chain_plot(
+    current_plot,
+    file.path(
+      all_by_tcr_dir,
+      paste0(
+        current_component,
+        "_RMSF_all_TCRs_colored_by_TCR"
+      )
+    )
+  )
+}
+```
+
+# 15. Generate all TCR plots colored by efficacy
+
+```{r generate-all-by-efficacy, fig.width=14, fig.height=8.5}
+all_by_efficacy_plots <- list()
+
+for (current_component in component_order) {
+
+  display_component <- unname(
+    component_labels[
+      current_component
+    ]
+  )
+
+  current_plot <- plot_component_by_efficacy(
+    component_name = current_component,
+    plot_data = rmsf_data,
+    title_text = paste0(
+      display_component,
+      " RMSF — All TCRs"
+    ),
+    subtitle_text = "Colored by efficacy"
+  )
+
+  if (is.null(current_plot)) {
+    next
+  }
+
+  all_by_efficacy_plots[[current_component]] <- list(current_plot)
+
+  print(
+    current_plot
+  )
+
+  save_chain_plot(
+    current_plot,
+    file.path(
+      all_by_efficacy_dir,
+      paste0(
+        current_component,
+        "_RMSF_all_TCRs_colored_by_efficacy"
+      )
+    )
+  )
+}
+```
+
+# 16. Generate three efficacy-specific sets, colored by individual TCR
+
+This creates five plots for each efficacy class.
+
+The data are first separated into Effective, Mixed, and Ineffective groups,
+but **each TCR keeps its own individual TCR color** within that group. This
+makes it possible to distinguish the trajectories from one another while
+still viewing each efficacy class separately.
+
+```{r generate-efficacy-subsets, fig.width=14, fig.height=8.5}
+efficacy_output_dirs <- c(
+  "Effective" = effective_dir,
+  "Mixed" = mixed_dir,
+  "Ineffective" = ineffective_dir
+)
+
+efficacy_subset_plots <- list()
+
+for (
+  current_efficacy in efficacy_levels
+) {
+
+  subset_data <- rmsf_data |>
+    dplyr::filter(
+      as.character(
+        efficacy
+      ) == current_efficacy
+    )
+
+  if (
+    nrow(
+      subset_data
+    ) == 0
+  ) {
+    warning(
+      "No data found for ",
+      current_efficacy
+    )
+    next
+  }
+
+  current_group_plots <- list()
+
+  for (
+    current_component in component_order
+  ) {
+
+    display_component <- unname(
+      component_labels[
+        current_component
+      ]
+    )
+
+    current_plot <- plot_component_by_tcr(
+      component_name = current_component,
+      plot_data = subset_data,
+      title_text = paste0(
+        display_component,
+        " RMSF "
+ #       current_efficacy,
+ #       " TCRs"
+      ),
+ #     subtitle_text = paste0(
+ #       "Efficacy class: ",
+ #       current_efficacy,
+ #       " — individual TCR colors"
+#    )
+    )
+
+    if (
+      is.null(
+        current_plot
+      )
+    ) {
+      next
+    }
+
+    current_group_plots[[current_component]] <- list(current_plot)
+
+    print(
+      current_plot
+    )
+
+    save_chain_plot(
+      current_plot,
+      file.path(efficacy_output_dirs[[current_efficacy]],
+        paste0(
+          current_component,
+          "_RMSF_",
+          stringr::str_to_lower(
+            current_efficacy
+          ),
+          "_TCRs_colored_by_TCR"
+        )
+      )
+    )
+  }
+
+  efficacy_subset_plots[[current_efficacy]] <- list(current_group_plots)
+}
+```
+
+# 17. Save cleaned plotting data and CDR envelopes
+
+```{r save-data}
+readr::write_csv(
+  rmsf_data,
+  file.path(
+    OUTPUT_DIR,
+    "chain_RMSF_cleaned_plotting_data.csv"
+  )
+)
+
+readr::write_csv(
+  coverage_table,
+  file.path(
+    OUTPUT_DIR,
+    "chain_RMSF_coverage_summary.csv"
+  )
+)
+
+readr::write_csv(
+  cdr_ranges,
+  file.path(
+    OUTPUT_DIR,
+    "TCR_specific_CDR_ranges.csv"
+  )
+)
+
+readr::write_csv(
+  cdr_envelopes,
+  file.path(
+    OUTPUT_DIR,
+    "CDR_shading_envelopes_used_in_plots.csv"
+  )
+)
+```
+
+# 18. Final output summary
+
+```{r final-summary}
+png_files <- list.files(
+  OUTPUT_DIR,
+  pattern = "\\.png$",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+pdf_files <- list.files(
+  OUTPUT_DIR,
+  pattern = "\\.pdf$",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+cat(
+  "\nOutput folder:\n",
+  normalizePath(
+    OUTPUT_DIR
+  ),
+  "\n\n"
+)
+
+cat(
+  "PNG plots created:",
+  length(
+    png_files
+  ),
+  "\n"
+)
+
+cat(
+  "PDF plots created:",
+  length(
+    pdf_files
+  ),
+  "\n"
+)
+
+cat(
+  "Expected with all 5 components and all 3 efficacy classes: 25 plots per file type.\n\n"
+)
+
+print(
+  list.files(
+    OUTPUT_DIR,
+    recursive = TRUE
+  )
+)
+```

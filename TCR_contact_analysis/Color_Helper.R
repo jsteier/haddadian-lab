@@ -1,0 +1,97 @@
+# ---- color stuff ----
+
+peptide_col <- c(
+  "ILE 1" = "red4",
+  "ASN 2" = "red",
+  "VAL 3" = "orange3",
+  "GLU 4" = "orange",
+  "LEU 5" = "yellow2",
+  "SER 6" = "green",
+  "HSD 7" = "green4",
+  "LEU 8" = "turquoise3",
+  "GLY 9" = "blue",
+  "LYS 10" = "darkblue",
+  "LYS 11" = "magenta",
+  "LYS 12" = "purple"
+
+)
+
+##MHC A
+mhc_A_col <- c(
+  "LYS 18" = "gray",
+  "SER 39" = "gray22",
+  
+  "SER 53" = "hotpink",
+  "PHE 54" = "red",
+  "GLU 55" = "red1",
+  "ALA 56" = "red2",
+  "GLN 57" = "red3",
+  "GLY 58" = "orange",
+  "ALA 59" = "orange1",
+  "LEU 60" = "orange2",
+  "ALA 61" = "orange3",
+  "ASN 62" = "yellow",
+  "ILE 63" = "yellow1",
+  "ALA 64" = "yellow2",
+  "VAL 65" = "yellow3",
+  "ASP 66" = "green",
+  "LYS 67" = "green1",
+  "ALA 68" = "green2",
+  "ASN 69" = "green3",
+  "LEU 70" = "green4",
+  "ASP 71" = "blue",
+  "VAL 72" = "blue1",
+  "MET 73" = "blue4",
+  "LYS 74" = "blue3",
+  "GLU 75" = "darkorchid",
+  "ARG 76" = "purple",
+  "SER 77" = "purple1",
+  "ASN 78" = "purple2",
+  "ASN 79" = "purple3",
+   na.value = "gray90"
+)
+
+
+##MHC B
+mhc_B_col <- c(
+  "GLU 56" = "red",
+  "LEU 57" = "red1",
+  "GLY 58" = "red2",
+  "ARG 59" = "red3",
+  "PRO 60" = "red4",
+  "ASP 61" = "rosybrown",
+  "ALA 62" = "orange",
+  "GLU 63" = "orange1",
+  "ASN 64" = "orange2",
+  "TRP 65" = "orange3",
+  "ASN 66" = "lightgoldenrod1",
+  "SER 67" = "yellow",
+  "GLN 68" = "yellow1",
+  "PRO 69" = "yellow2",
+  "GLU 70" = "yellow3",
+  "PHE 71" = "green",
+  "LEU 72" = "green1",
+  "GLU 73" = "green2",
+  "GLN 74" = "green3",
+  "LYS 75" = "green4",
+  "ARG 76" = "blue",
+  "ALA 77" = "blue1",
+  #"GLY 78" = "blue2",
+  "GLU 78" = "blue2",
+  "VAL 79" = "blue3",
+  "ASP 80" = "blue4",
+  "THR 81" = "blueviolet",
+  "VAL 82" = "darkblue",
+  "CYS 83" = "darkorchid",
+  "ARG 84" = "darkorchid2",
+  "HIS 85" = "darkorchid3",
+  "HSD 85" = "darkorchid3",
+  "ASN 86" = "darkorchid4",
+  "TYR 87" = "hotpink",
+  "GLU 88" = "purple",
+  "ILE 89" = "purple1",
+  "PHE 90" = "purple2",
+  "ASP 91" = "purple3",
+  "ASN 92" = "purple4",
+  na.value = "gray90"
+)

@@ -129,6 +129,64 @@ ranking of how engaged each residue is, not as an occupancy.
 
 ---
 
+## Shared helpers
+
+The notebooks in this directory depend on two shared libraries, kept alongside them as plain `.R`
+files so that `source()` resolves without configuration:
+
+| File | Provides |
+|------|----------|
+| `Color_Helper.R` | The `peptide_col`, `mhc_A_col` and `mhc_B_col` palettes used to colour residues by chain |
+| `Contact_Time_Labeled.R` | `load_data_time`, `shape_data_time`, `plot_contact_hist`, `gen_LUT`, `gen_ruler`, `find_cdr`, `highlight_cdr`, `genLabel`, `load_data`, `shape_new_contact_all` |
+
+**Source them in this order.** `Contact_Time_Labeled.R` reads `Color_Helper.R`'s palettes at source
+time, not at call time, so loading it first fails with `object 'peptide_col' not found`:
+
+```r
+source("./Color_Helper.R")
+source("./Contact_Time_Labeled.R")
+```
+
+`contact_table.Rmd` takes the directory from its `helper_dir` setting, which defaults to `.`.
+Both resolve when the working directory is `TCR_contact_analysis/`.
+
+> `Rmd_scripts/` holds a second, byte-identical copy of both files, because
+> `contact_tables.Rmd` and `plot_many_trials_tutorial.Rmd` source them relative to their own
+> directory. Keep the two copies in step if either library changes.
+>
+> `Rmd_scripts/Gen_Tally.Rmd` sources `Tally_Helper.R`, which is not in the repository.
+
+---
+
+## Downstream tables
+
+`contact_table.Rmd` turns the `.dat` files above into per-system contact-occupancy tables,
+counting how many residue pairs exceed a set of contact-time cutoffs, broken down by chain pair.
+Set `side` to `"TCR"` or `"pMHC"` and point it at the directory holding the `*_contact_AB.dat`
+files. See the notebook's own header for the configuration block.
+
+`contact_map_plotting.Rmd` draws per-residue contact maps and histograms from the same `.dat`
+files, using the shared `Contact_Time_Labeled.R` helpers.
+
+`TCR-E-7-residue.Rmd` lists every residue in contact with one chosen peptide residue, per TCR,
+with per-TCR tables and a contact-count summary. Set `target_chain`, `target_resid`,
+`target_resname`, `data_dir` and `contact_file_pattern`; the output directory, captions and CSV
+filenames are derived from them.
+
+`trial_contact_combined/` holds three notebooks that combine contacts across trials by different
+methodologies, kept separate for now rather than merged:
+
+| Notebook | Lines |
+|----------|------:|
+| `tcr_contact_trial_combined.Rmd` | 873 |
+| `multi_trial_TCR_contact_table.Rmd` | 581 |
+| `combined_multitrial_tcr_contact.Rmd` | 388 |
+
+`CDR-pep_dis/CDR-peptide_distance.Rmd` plots the centre-of-geometry distances produced by
+`CDR-pep_dis/run_cdr-p_dis.tcl`.
+
+---
+
 ## Chain conventions
 
 | Component | Chain | Segment |

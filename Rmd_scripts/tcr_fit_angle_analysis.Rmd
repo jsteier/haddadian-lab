@@ -21,9 +21,9 @@ knitr::opts_chunk$set(
 # 1. Configuration and plot style
 
 ```{r config}
-angle_dir <- "/full/path/to/TCR_Project/new_disulf/trial1/fit_angle/"
+angle_dir <- "/full/path/to/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/fit_angle/"
 
-out_dir <- "/full/path/to/TCR_Project/new_disulf/trial1/fit_angle"
+out_dir <- "/full/path/to/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/fit_angle/fit_angle_plot"
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 files <- list.files(
@@ -35,8 +35,8 @@ files <- list.files(
 # Efficacy group colors
 efficacy_colors <- c(
   "Effective" = "#0072B2",
-  "Mixed" = "#009E73",
-  "Ineffective" = "#D55E00"
+  "Mixed" = "#999999",
+  "Ineffective" = "#E41A1C"
 )
 
 # Individual TCR colors
@@ -53,6 +53,7 @@ tcr_colors <- c(
   "H15*" = "#B3DE69",
   "H16*" = "#000000"
 )
+
 
 
 theme_tcr <- function(base_size = 13) {
@@ -86,6 +87,8 @@ efficacy_map <- tibble(
     "Mixed", "Effective", "Effective", "Mixed", "Mixed", "Mixed"
   )
 )
+
+
 
 efficacy_map
 ```
