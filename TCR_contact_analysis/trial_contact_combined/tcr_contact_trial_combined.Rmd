@@ -1,0 +1,874 @@
+---
+title: "GaMD Trial Residue-Contact Comparison"
+output:
+  html_notebook:
+    toc: true
+    toc_float: true
+---
+
+## Purpose
+
+This notebook compares residue-pair contacts across independent GaMD trials for
+each TCR. A contact qualifies at a threshold when its exact contact-frame count
+is at least that percentage of the analyzed trajectory.
+
+For the current two-trial analysis, each threshold produces one CSV with:
+
+- `TCR`
+- `shared contacts`: qualifying residue pairs found in both trials
+- `distinct contacts to trial 1`: qualifying only in trial 1
+- `distinct contacts to trial 2`: qualifying only in trial 2
+- `total number of contacts`: trial 1 count + trial 2 count, so every shared
+  contact is counted once for each trial
+
+If more trials are added later, `shared contacts` means present in every listed
+trial, and one distinct-contact column is created for each trial. With three or
+more trials, a pair shared by only a subset of trials still contributes to the
+total, but is neither "shared across all" nor "distinct to one trial."
+
+## 1. Configuration
+
+Edit only this chunk for routine runs.
+
+```{r configuration}
+# =============================================================================
+# USER CONFIGURATION
+# =============================================================================
+
+# Directory containing the *.dat contact files.
+INPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/"
+
+# Directory where the threshold-specific CSV files will be written.
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_ca_contact/polar_contact_combined/"
+
+# Optional text between <trial> and contact_AB.dat.
+#
+# Examples:
+# FILE_PREFIX <- ""
+# Produces: 6_1_contact_AB.dat
+#
+# FILE_PREFIX <- "stable"
+# Produces: 6_1_stable_contact_AB.dat
+FILE_PREFIX <- "polar"
+
+# Current original TCR cohort and GaMD trials.
+TCRS <- as.character(6:16)
+TRIALS <- c(1, 2)
+
+# Each threshold is analyzed separately.
+THRESHOLDS_PERCENT <- c(40, 50, 60, 70, 80)
+
+# Both 200 ns trials contain 4,000 analyzed frames.
+EXPECTED_FRAMES <- 4000L
+
+# TRUE checks whether the reported occupancy agrees with the exact
+# contact-frame count divided by EXPECTED_FRAMES.
+STRICT_FRAME_VALIDATION <- TRUE
+
+# TRUE validates and displays the expected filenames without reading data or
+# writing CSV files. Leave FALSE for the real analysis.
+DRY_RUN <- FALSE
+
+# Output example:
+# gamd_trial_contact_comparison_threshold_40pct.csv
+OUTPUT_STEM <- "gamd_trial_contact_comparison"
+```
+
+## 2. Helper functions
+
+```{r helper-functions}
+clean_file_prefix <- function(prefix) {
+  prefix <- trimws(as.character(prefix))
+  gsub("^_+|_+$", "", prefix)
+}
+
+
+build_contact_filename <- function(tcr, trial, prefix = "") {
+  prefix <- clean_file_prefix(prefix)
+
+  pieces <- c(
+    as.character(tcr),
+    as.character(trial)
+  )
+
+  if (nzchar(prefix)) {
+    pieces <- c(pieces, prefix)
+  }
+
+  paste(
+    c(pieces, "contact_AB.dat"),
+    collapse = "_"
+  )
+}
+
+
+build_contact_path <- function(tcr, trial) {
+  file.path(
+    INPUT_DIR,
+    build_contact_filename(
+      tcr = tcr,
+      trial = trial,
+      prefix = FILE_PREFIX
+    )
+  )
+}
+
+
+make_pair_id <- function(
+    chain_1,
+    resid_1,
+    resname_1,
+    chain_2,
+    resid_2,
+    resname_2
+) {
+  residue_1 <- paste(
+    chain_1,
+    resid_1,
+    resname_1,
+    sep = ":"
+  )
+
+  residue_2 <- paste(
+    chain_2,
+    resid_2,
+    resname_2,
+    sep = ":"
+  )
+
+  # Canonical sorting makes A:10--C:20 identical to C:20--A:10.
+  ifelse(
+    residue_1 <= residue_2,
+    paste(
+      residue_1,
+      residue_2,
+      sep = "__"
+    ),
+    paste(
+      residue_2,
+      residue_1,
+      sep = "__"
+    )
+  )
+}
+
+
+read_contact_file <- function(
+    path,
+    expected_frames,
+    strict_validation = TRUE
+) {
+  raw <- tryCatch(
+    read.table(
+      path,
+      header = FALSE,
+      stringsAsFactors = FALSE,
+      fill = TRUE,
+      quote = "",
+      comment.char = "",
+      na.strings = c("NA", "N/A")
+    ),
+    error = function(e) {
+      stop(
+        "Could not read ",
+        path,
+        ": ",
+        conditionMessage(e),
+        call. = FALSE
+      )
+    }
+  )
+
+  if (nrow(raw) == 0L) {
+    stop(
+      "Contact file is empty: ",
+      path,
+      call. = FALSE
+    )
+  }
+
+  # Expected fResPair contact format:
+  #
+  # V1  = chain 1
+  # V2  = residue ID 1
+  # V4  = residue name 1
+  #
+  # V6  = chain 2
+  # V7  = residue ID 2
+  # V9  = residue name 2
+  #
+  # V11 = reported occupancy percentage
+  # V13 = exact contact-frame count, stored like "(3335"
+
+  if (ncol(raw) < 13L) {
+    stop(
+      "Expected at least 13 whitespace-separated columns in ",
+      path,
+      ", but found ",
+      ncol(raw),
+      ".",
+      call. = FALSE
+    )
+  }
+
+  chain_1 <- trimws(
+    as.character(raw[[1]])
+  )
+
+  resid_1 <- trimws(
+    as.character(raw[[2]])
+  )
+
+  resname_1 <- toupper(
+    trimws(
+      as.character(raw[[4]])
+    )
+  )
+
+  chain_2 <- trimws(
+    as.character(raw[[6]])
+  )
+
+  resid_2 <- trimws(
+    as.character(raw[[7]])
+  )
+
+  resname_2 <- toupper(
+    trimws(
+      as.character(raw[[9]])
+    )
+  )
+
+  reported_percent <- suppressWarnings(
+    as.numeric(raw[[11]])
+  )
+
+  # Converts values like "(3335" into 3335.
+  contact_frames <- suppressWarnings(
+    as.numeric(
+      gsub(
+        "[^0-9]+",
+        "",
+        as.character(raw[[13]])
+      )
+    )
+  )
+
+  required_values <- data.frame(
+    chain_1 = chain_1,
+    resid_1 = resid_1,
+    resname_1 = resname_1,
+    chain_2 = chain_2,
+    resid_2 = resid_2,
+    resname_2 = resname_2,
+    reported_percent = reported_percent,
+    contact_frames = contact_frames,
+    stringsAsFactors = FALSE
+  )
+
+  bad_rows <- which(
+    !stats::complete.cases(required_values) |
+      chain_1 == "" |
+      resid_1 == "" |
+      resname_1 == "" |
+      chain_2 == "" |
+      resid_2 == "" |
+      resname_2 == ""
+  )
+
+  if (length(bad_rows) > 0L) {
+    stop(
+      "Could not parse required residue or occupancy fields in ",
+      path,
+      " at row(s): ",
+      paste(
+        head(bad_rows, 10L),
+        collapse = ", "
+      ),
+      if (length(bad_rows) > 10L) {
+        " ..."
+      } else {
+        ""
+      },
+      call. = FALSE
+    )
+  }
+
+  if (
+    any(
+      contact_frames < 0 |
+        contact_frames > expected_frames
+    )
+  ) {
+    bad <- which(
+      contact_frames < 0 |
+        contact_frames > expected_frames
+    )
+
+    stop(
+      "Contact-frame count falls outside 0-",
+      expected_frames,
+      " in ",
+      path,
+      " at row(s): ",
+      paste(
+        head(bad, 10L),
+        collapse = ", "
+      ),
+      call. = FALSE
+    )
+  }
+
+  if (
+    any(
+      reported_percent < 0 |
+        reported_percent > 100
+    )
+  ) {
+    stop(
+      "Reported occupancy is outside 0-100% in ",
+      path,
+      call. = FALSE
+    )
+  }
+
+  # Calculate an exact percentage using the frame count.
+  exact_percent <- 100 * contact_frames / expected_frames
+
+  if (isTRUE(strict_validation)) {
+    # The source contact file reports occupancy to one decimal place.
+    #
+    # A tolerance just over 0.1 is used because values such as:
+    # 6 / 4000 * 100 = 0.15%
+    # may appear as either 0.1% or 0.2% depending on the original rounding.
+
+    mismatch <- which(
+      abs(
+        reported_percent -
+          round(exact_percent, 1)
+      ) > 0.11
+    )
+
+    if (length(mismatch) > 0L) {
+      stop(
+        "The reported occupancy does not agree with a denominator of ",
+        expected_frames,
+        " frames in ",
+        path,
+        " at row(s): ",
+        paste(
+          head(mismatch, 10L),
+          collapse = ", "
+        ),
+        ". Check EXPECTED_FRAMES or the input file.",
+        call. = FALSE
+      )
+    }
+  }
+
+  pair_id <- make_pair_id(
+    chain_1 = chain_1,
+    resid_1 = resid_1,
+    resname_1 = resname_1,
+    chain_2 = chain_2,
+    resid_2 = resid_2,
+    resname_2 = resname_2
+  )
+
+  duplicate_rows <- which(
+    duplicated(pair_id) |
+      duplicated(
+        pair_id,
+        fromLast = TRUE
+      )
+  )
+
+  if (length(duplicate_rows) > 0L) {
+    stop(
+      "Duplicate residue pairs were found in ",
+      path,
+      " at row(s): ",
+      paste(
+        head(duplicate_rows, 10L),
+        collapse = ", "
+      ),
+      ". Each residue pair must occur once per file.",
+      call. = FALSE
+    )
+  }
+
+  data.frame(
+    pair_id = pair_id,
+    contact_frames = as.integer(contact_frames),
+    occupancy_percent = exact_percent,
+    reported_percent = reported_percent,
+    stringsAsFactors = FALSE
+  )
+}
+
+
+validate_configuration <- function() {
+  if (!dir.exists(INPUT_DIR)) {
+    stop(
+      "INPUT_DIR does not exist: ",
+      INPUT_DIR,
+      call. = FALSE
+    )
+  }
+
+  if (
+    length(TCRS) == 0L ||
+      any(
+        !nzchar(
+          as.character(TCRS)
+        )
+      )
+  ) {
+    stop(
+      "TCRS must contain at least one non-empty TCR identifier.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    length(TRIALS) < 2L ||
+      anyDuplicated(TRIALS)
+  ) {
+    stop(
+      "TRIALS must contain at least two unique trial identifiers.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    length(THRESHOLDS_PERCENT) == 0L ||
+      any(!is.finite(THRESHOLDS_PERCENT)) ||
+      any(
+        THRESHOLDS_PERCENT < 0 |
+          THRESHOLDS_PERCENT > 100
+      ) ||
+      anyDuplicated(THRESHOLDS_PERCENT)
+  ) {
+    stop(
+      "Thresholds must be unique numeric percentages from 0 through 100.",
+      call. = FALSE
+    )
+  }
+
+  if (
+    length(EXPECTED_FRAMES) != 1L ||
+      !is.finite(EXPECTED_FRAMES) ||
+      EXPECTED_FRAMES <= 0 ||
+      EXPECTED_FRAMES != as.integer(EXPECTED_FRAMES)
+  ) {
+    stop(
+      "EXPECTED_FRAMES must be one positive whole number.",
+      call. = FALSE
+    )
+  }
+
+  expected_manifest <- expand.grid(
+    TCR = as.character(TCRS),
+    trial = TRIALS,
+    stringsAsFactors = FALSE
+  )
+
+  expected_manifest$file <- mapply(
+    build_contact_path,
+    expected_manifest$TCR,
+    expected_manifest$trial,
+    USE.NAMES = FALSE
+  )
+
+  missing_files <- expected_manifest$file[
+    !file.exists(
+      expected_manifest$file
+    )
+  ]
+
+  if (length(missing_files) > 0L) {
+    stop(
+      "Missing ",
+      length(missing_files),
+      " expected contact file(s):\n",
+      paste(
+        paste0(
+          "  - ",
+          missing_files
+        ),
+        collapse = "\n"
+      ),
+      call. = FALSE
+    )
+  }
+
+  expected_manifest
+}
+
+
+load_all_contacts <- function(manifest) {
+  contacts <- vector(
+    "list",
+    nrow(manifest)
+  )
+
+  names(contacts) <- paste(
+    manifest$TCR,
+    manifest$trial,
+    sep = "::"
+  )
+
+  for (i in seq_len(nrow(manifest))) {
+    message(
+      "Reading TCR ",
+      manifest$TCR[i],
+      ", trial ",
+      manifest$trial[i],
+      ": ",
+      basename(
+        manifest$file[i]
+      )
+    )
+
+    contacts[[i]] <- read_contact_file(
+      path = manifest$file[i],
+      expected_frames = EXPECTED_FRAMES,
+      strict_validation = STRICT_FRAME_VALIDATION
+    )
+  }
+
+  contacts
+}
+
+
+qualifying_pair_set <- function(
+    contact_table,
+    threshold_percent
+) {
+  unique(
+    contact_table$pair_id[
+      contact_table$occupancy_percent + 1e-12 >=
+        threshold_percent
+    ]
+  )
+}
+
+
+compare_contacts_at_threshold <- function(
+    all_contacts,
+    threshold_percent
+) {
+  output_rows <- vector(
+    "list",
+    length(TCRS)
+  )
+
+  for (tcr_index in seq_along(TCRS)) {
+    tcr <- as.character(
+      TCRS[tcr_index]
+    )
+
+    trial_sets <- lapply(
+      TRIALS,
+      function(trial) {
+        key <- paste(
+          tcr,
+          trial,
+          sep = "::"
+        )
+
+        qualifying_pair_set(
+          contact_table = all_contacts[[key]],
+          threshold_percent = threshold_percent
+        )
+      }
+    )
+
+    names(trial_sets) <- as.character(TRIALS)
+
+    # Contacts present in every listed trial.
+    shared_pairs <- Reduce(
+      intersect,
+      trial_sets
+    )
+
+    # Contacts found in one trial and absent from every other listed trial.
+    distinct_sets <- lapply(
+      seq_along(trial_sets),
+      function(i) {
+        other_indices <- setdiff(
+          seq_along(trial_sets),
+          i
+        )
+
+        pairs_in_other_trials <- unique(
+          unlist(
+            trial_sets[other_indices],
+            use.names = FALSE
+          )
+        )
+
+        setdiff(
+          trial_sets[[i]],
+          pairs_in_other_trials
+        )
+      }
+    )
+
+    row <- data.frame(
+      TCR = tcr,
+      stringsAsFactors = FALSE,
+      check.names = FALSE
+    )
+
+    row[["shared contacts"]] <- length(
+      shared_pairs
+    )
+
+    for (i in seq_along(TRIALS)) {
+      column_name <- paste0(
+        "distinct contacts to trial ",
+        TRIALS[i]
+      )
+
+      row[[column_name]] <- length(
+        distinct_sets[[i]]
+      )
+    }
+
+    # This is the sum of the per-trial contact counts.
+    #
+    # Therefore, a residue pair shared by two trials contributes 2:
+    # once for trial 1 and once for trial 2.
+    row[["total number of contacts"]] <- sum(
+      lengths(trial_sets)
+    )
+
+    # For exactly two trials:
+    #
+    # total = 2(shared) + distinct trial 1 + distinct trial 2
+    if (length(TRIALS) == 2L) {
+      expected_total <- (
+        2L * length(shared_pairs) +
+          sum(
+            lengths(distinct_sets)
+          )
+      )
+
+      if (
+        row[["total number of contacts"]] !=
+          expected_total
+      ) {
+        stop(
+          "Internal counting check failed for TCR ",
+          tcr,
+          " at threshold ",
+          threshold_percent,
+          "%.",
+          call. = FALSE
+        )
+      }
+    }
+
+    output_rows[[tcr_index]] <- row
+  }
+
+  output <- do.call(
+    rbind,
+    output_rows
+  )
+
+  rownames(output) <- NULL
+
+  output
+}
+
+
+format_threshold_label <- function(threshold) {
+  label <- format(
+    threshold,
+    scientific = FALSE,
+    trim = TRUE
+  )
+
+  # For example, 40.5 becomes 40p5 in the filename.
+  gsub(
+    "\\.",
+    "p",
+    label
+  )
+}
+```
+
+## 3. Validate expected inputs
+
+This must find 22 files for the current configuration: 11 TCRs multiplied by
+2 trials.
+
+```{r validate-inputs}
+input_manifest <- validate_configuration()
+
+cat(
+  "Validated",
+  nrow(input_manifest),
+  "expected input filenames.\n"
+)
+
+input_manifest
+```
+
+## 4. Display the threshold-to-frame requirements
+
+```{r threshold-frame-requirements}
+threshold_frame_requirements <- data.frame(
+  threshold_percent = THRESHOLDS_PERCENT,
+  minimum_contact_frames = ceiling(
+    THRESHOLDS_PERCENT / 100 *
+      EXPECTED_FRAMES
+  ),
+  stringsAsFactors = FALSE
+)
+
+threshold_frame_requirements
+```
+
+## 5. Run the comparison and write one CSV per threshold
+
+No residue-pair detail files are written. With the current five thresholds,
+this creates exactly five CSV files.
+
+```{r run-analysis}
+results_by_threshold <- NULL
+written_files <- character(0)
+
+if (isTRUE(DRY_RUN)) {
+  cat(
+    paste0(
+      "DRY_RUN is TRUE: inputs were validated, ",
+      "but no files were read or written.\n"
+    )
+  )
+} else {
+  dir.create(
+    OUTPUT_DIR,
+    recursive = TRUE,
+    showWarnings = FALSE
+  )
+
+  all_contacts <- load_all_contacts(
+    input_manifest
+  )
+
+  results_by_threshold <- setNames(
+    vector(
+      "list",
+      length(THRESHOLDS_PERCENT)
+    ),
+    as.character(THRESHOLDS_PERCENT)
+  )
+
+  for (threshold in THRESHOLDS_PERCENT) {
+    comparison <- compare_contacts_at_threshold(
+      all_contacts = all_contacts,
+      threshold_percent = threshold
+    )
+
+    output_file <- file.path(
+      OUTPUT_DIR,
+      paste0(
+        OUTPUT_STEM,
+        "_threshold_",
+        format_threshold_label(threshold),
+        "pct.csv"
+      )
+    )
+
+    write.csv(
+      comparison,
+      output_file,
+      row.names = FALSE,
+      quote = TRUE
+    )
+
+    results_by_threshold[[
+      as.character(threshold)
+    ]] <- comparison
+
+    written_files <- c(
+      written_files,
+      output_file
+    )
+
+    message(
+      "Wrote: ",
+      output_file
+    )
+  }
+
+  if (
+    length(written_files) !=
+      length(THRESHOLDS_PERCENT)
+  ) {
+    stop(
+      paste0(
+        "The number of written CSV files does not ",
+        "match the threshold count."
+      ),
+      call. = FALSE
+    )
+  }
+
+  cat(
+    "\nCreated",
+    length(written_files),
+    "CSV files:\n"
+  )
+
+  cat(
+    paste0(
+      "  - ",
+      written_files
+    ),
+    sep = "\n"
+  )
+
+  cat("\n")
+}
+```
+
+## 6. Preview the results
+
+```{r preview-results}
+if (!is.null(results_by_threshold)) {
+  for (threshold in names(results_by_threshold)) {
+    cat(
+      "\nThreshold:",
+      threshold,
+      "%\n"
+    )
+
+    print(
+      results_by_threshold[[threshold]],
+      row.names = FALSE
+    )
+  }
+}
+```
+
+## Interpretation check for two trials
+
+For every TCR at a given threshold:
+
+\[
+\text{total number of contacts}
+=
+2(\text{shared contacts})
++
+\text{distinct trial 1}
++
+\text{distinct trial 2}.
+\]
+
+This identity follows from defining the total as the sum of the two per-trial
+contact counts. It intentionally counts a shared residue pair twice—once for
+its occurrence in each independent trial.

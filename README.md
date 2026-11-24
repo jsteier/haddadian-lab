@@ -51,16 +51,17 @@ canonical ensemble during free-energy analysis.
 
 ```
 .
-├── TCR_contact_analysis/   # VMD/TCL residue-pair contact analysis
-│   └── CDR-pep_dis/        # CDR loop to peptide centre-of-geometry distances
-├── RMSD/                   # Chain-wise, domain, and interface RMSD
+├── TCR_contact_analysis/   # Contact analysis: extraction, tables, maps, shared helpers
+│   ├── CDR-pep_dis/        # CDR loop to peptide centre-of-geometry distances
+│   └── trial_contact_combined/  # Contacts combined across trials (3 methodologies)
+├── RMSD/                   # Chain-wise, domain, and interface RMSD, and its plotting
 ├── RMSF/                   # Per-residue Cα RMSF (full chain and interface)
 ├── SASA/                   # Interface solvent-accessible surface area
 ├── Fit_Angle/              # TCR best-fit axis angle change by least-squares fitting
 ├── FEL/                    # GaMD-reweighted 2D free energy landscapes
 ├── COLVARS/                # Colvars restraint definitions for biased simulations
 ├── dynetan/                # Dynamical network analysis (DyNetAn)
-├── Rmd_scripts/            # R Markdown notebooks for downstream analysis and plotting
+├── Rmd_scripts/            # R Markdown notebooks not yet filed under an analysis directory
 └── MMGBSA_setup/           # GaMD-reweighted MM/GBSA workflow for Slurm
 ```
 

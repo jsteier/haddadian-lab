@@ -24,10 +24,10 @@ Edit this chunk for routine runs.
 # =============================================================================
 
 # Directory containing the contact_AB.dat files.
-INPUT_DIR <- "/path/to/contact_files"
+INPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/"
 
 # Directory where the threshold-specific CSV files will be written.
-OUTPUT_DIR <- "/path/to/shared_contact_type_outputs"
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/combined_polar_contact_table/"
 
 # Optional text between <trial> and contact_AB.dat.
 #
@@ -36,7 +36,7 @@ OUTPUT_DIR <- "/path/to/shared_contact_type_outputs"
 #
 # FILE_PREFIX <- "stable"
 # Produces: 6_1_stable_contact_AB.dat
-FILE_PREFIX <- ""
+FILE_PREFIX <- "polar"
 
 # Original 11 TCR systems and the two current GaMD trials.
 TCRS <- as.character(6:16)
