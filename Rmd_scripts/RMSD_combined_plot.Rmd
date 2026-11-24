@@ -78,7 +78,7 @@ if (DATASET == "numbered") {
     efficacy = c("Mixed", "Mixed", "Effective", "Effective")
   )
 
-  # Same assignment used by MCC-TCR_RMSD_plotting.Rmd.
+  # Carried over from the earlier MCC-only notebook.
   tcr_colors <- c(
     "5C-C7" = "#377EB8",
     "AND"   = "#4DAF4A",
