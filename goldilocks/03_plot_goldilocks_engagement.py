@@ -119,10 +119,12 @@ CLASS_LABEL = {
     2: "Effective",
 }
 
+# Matches the efficacy colours used by the .Rmd notebooks:
+# effective blue, intermediate grey, ineffective red.
 CLASS_COLOR = {
-    0: "#4C72B0",
-    1: "#CCB974",
-    2: "#DD8452",
+    0: "#E41A1C",
+    1: "#999999",
+    2: "#377EB8",
 }
 
 
@@ -555,7 +557,7 @@ def make_plot(
 
     line1 = (
         "Goldilocks test: "
-        "are effective TCRs at intermediate engagement?"
+        "interface engagement by TCR efficacy"
     )
 
     line2 = (
