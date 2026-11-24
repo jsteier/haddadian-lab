@@ -1,4 +1,4 @@
-```{r, Load Required Packages}
+# ---- Load Required Packages ----
 # STEP0: run below & comment it out when done
 # install.packages(ggplot2)
 # install.packages(dplyr)
@@ -15,9 +15,8 @@ library(ggrepel)
 library(stringr)
 library(data.table)
 suffixes <- c("6")
-```
 
-```{r, Loading functions}
+# ---- Loading functions ----
 # load_data takes in:
 # 1. suffix (contact_all.dat) for all data files containing contact information. 
 #    An example file that can be loaded: 12_contact_all.dat
@@ -41,9 +40,8 @@ load_data <- function(filename_generic, variable_generic, suffixes) {
 }
 
 
-```
 
-```{r, shaping contact info}
+# ---- shaping contact info ----
 # shape_new_contact_all: groups "contact" table data. Takes in a character vector containing TCR numbers.
 # example vector: c("6", "7", "8", "9", "7_1GLY"). 
 # creates new variables called shaped_new_contact_all###
@@ -79,11 +77,8 @@ shape_new_contact_all <- function(suffixes){
   }
 }
 
-```
 
-
-
-```{r, define color palette for peptide antigen residues}
+# ---- define color palette for peptide antigen residues ----
 # Define a consistent color palette for Peptide_Residue
 # REMEMBER TO RUN Color_Helpter.Rmd first
 
@@ -109,10 +104,8 @@ ggplot()+
 #theme(legend.position = "bottom")+
 #guides(fill=guide_legend(nrow=2, byrow = TRUE)) #this makes the legend horizontal
 
-```
 
-
-```{r, more labels: CDR range, ruler, etc}
+# ---- more labels: CDR range, ruler, etc ----
 
 # find_cdr: find lower & upper resid bounds for specified CDR.
 # Example usage:
@@ -196,10 +189,8 @@ gen_ruler <- function(occurance, last_res_factor, chain){
 
 
 
-```
 
-
-```{r, labeling time}
+# ---- labeling time ----
 
 load_data_time <- function(filename_generic, variable_generic, suffixes) {
   for (suffix in suffixes) {
@@ -243,9 +234,8 @@ shape_data_time <- function(chain2){
 
 
 
-```
 
-```{r, LABELING % OF TIME/CORRELATION IN CONTACT}
+# ---- LABELING % OF TIME/CORRELATION IN CONTACT ----
 
 ###Part 1: generate lookup tables (LUT) ############
 # Convert to data.table for faster operations
@@ -381,18 +371,14 @@ genLabel <- function(tcr_res_names, peptide_res_names, chain) {
   )
 }
 
-```
 
-```{r}
 #STEP15: do the labels look as expected?
 # gen_LUT("6", c("C", "D"), c("A")) #generates lookup table for contacts between peptide & the 2 chains on TCR-H6
 # ggplot(shaped_new_contact_all6, aes(x = Residue_Factor, y = Distance))+ 
 #   genLabel(all_tcr_res, all_peptide_res, "C") +
 #   scale_fill_manual(values = peptide_residue_colors)
-```
 
-
-```{r, new plotting function labeling time}
+# ---- new plotting function labeling time ----
 ## say that we're plotting chain1's contact with chain2, with chain1's residues shown on the x-axis
 ## plot_contact_hist takes in:
 # 1) tcr # (or "prefix" of file, e.g. "6")
@@ -593,19 +579,13 @@ plot_contact_hist <- function(tcr, protein, chain1, chain2){
   
 }
 
-```
 
-
-```{r}
 #STEP18: check to see if plot is as expected
 # gen_LUT("6", c("C", "D"), "E")
 # plot_contact_hist(6, "TCR", "C", "E")
 # plot_contact_hist(6, "TCR", "D", "E")
 
-```
 
-
-```{r}
 # #STEP19: replace path with desired folder where you want to save your graphs
 # path <- "REPLACEME"
 # #example: 
@@ -617,8 +597,3 @@ plot_contact_hist <- function(tcr, protein, chain1, chain2){
 #   ggsave(paste0(path, i, "_A.png"), plot = plot_contact_hist(i, "TCR", "C"), device = "png", width = 8, height = 3.5)
 #   ggsave(paste0(path, i, "_B.png"), plot = plot_contact_hist(i, "TCR", "D"), device = "png", width = 8, height = 3.5)
 # }
-
-```
-
-
-

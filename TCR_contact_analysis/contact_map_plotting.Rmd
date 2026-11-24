@@ -8,8 +8,10 @@
 # install.packages("grid")
 # install.packages("gridExtra")
 
-source("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
-source("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
+# Helpers ship alongside this notebook. Color_Helper must be sourced first:
+# Contact_Time_Labeled uses its palettes at source time.
+source("./Color_Helper.R")
+source("./Contact_Time_Labeled.R")
 
 library(grid)
 library(gridExtra)
