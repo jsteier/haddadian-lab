@@ -58,8 +58,10 @@ canonical ensemble during free-energy analysis.
 ├── RMSF/                   # Per-residue Cα RMSF (full chain and interface), and its plotting
 ├── SASA/                   # Interface solvent-accessible surface area
 ├── Fit_Angle/              # TCR best-fit axis angle change by least-squares fitting
+├── Rg/                     # Radius of gyration
 ├── FEL/                    # GaMD-reweighted 2D free energy landscapes
 ├── COLVARS/                # Colvars restraint definitions for biased simulations
+│   └── convergence/        # GaMD boost potential and equilibration convergence
 ├── dynetan/                # Dynamical network analysis (DyNetAn)
 ├── Rmd_scripts/            # R Markdown notebooks not yet filed under an analysis directory
 └── MMGBSA_setup/           # GaMD-reweighted MM/GBSA workflow for Slurm
@@ -151,11 +153,31 @@ reflect only conformational change rather than a moving selection.
 
 ### Axis-angle change — `Fit_Angle/`
 
+`tcr_fit_angle_analysis.Rmd` plots the output described below.
+
 `run_fit_angle.tcl` fits a least-squares axis through the TCR (chains `C`/`D`) and reports how far
 that axis has rotated from its frame-0 orientation. Trajectories must already be loaded in VMD.
 Writes one CSV per loaded molecule, `<name>_angle_change.csv`, with columns
 `frame,time_ns,angle_change_deg`. Frame spacing is set by a variable at the top of the file and must
 match the trajectory write frequency for `time_ns` to be meaningful.
+
+### Radius of gyration — `Rg/`
+
+`run_Rg.tcl` computes the radius of gyration from loaded trajectories. `Rg_plotting.Rmd` plots the
+numbered panel from `RMSD/DI_trial1/Rg/`, and `MCC-TCR_Rg_plotting.Rmd` plots the four MCC TCRs
+from `RMSD/MCC_100ns/Rg`.
+
+### GaMD convergence — `COLVARS/convergence/`
+
+`run_gen_stats.sh` and `run_prod_gen_stats.tcl` generate the per-trial statistics. Three notebooks
+check that the GaMD boost potential and equilibration have converged; they read different stats
+directories and are not variants of one another.
+
+| Notebook | Reads |
+|----------|-------|
+| `gamd_boost_over_time.Rmd` | `convergence/trial3_prod_stats/` |
+| `tcr_gamd_boost_over_time.Rmd` | `convergence/` |
+| `gamd_equil_convergence.Rmd` | `trial4/stats/` |
 
 ### Free energy landscapes — `FEL/`
 
