@@ -55,7 +55,7 @@ canonical ensemble during free-energy analysis.
 │   ├── CDR-pep_dis/        # CDR loop to peptide centre-of-geometry distances
 │   └── trial_contact_combined/  # Contacts combined across trials (3 methodologies)
 ├── RMSD/                   # Chain-wise, domain, and interface RMSD, and its plotting
-├── RMSF/                   # Per-residue Cα RMSF (full chain and interface)
+├── RMSF/                   # Per-residue Cα RMSF (full chain and interface), and its plotting
 ├── SASA/                   # Interface solvent-accessible surface area
 ├── Fit_Angle/              # TCR best-fit axis angle change by least-squares fitting
 ├── FEL/                    # GaMD-reweighted 2D free energy landscapes
@@ -128,6 +128,13 @@ in clonotype order `06`→`16`.
 
 Outputs: `##_TCRa_RMSF.csv`, `##_TCRb_RMSF.csv`, `##_MHCa_RMSF.csv`, `##_MHCb_RMSF.csv`,
 `##_peptide_RMSF.csv`, `##_all_chain_RMSF_long.csv`.
+
+Two notebooks plot that output:
+
+| Notebook | Reads |
+|----------|-------|
+| `RMSF_full_chain_plot.Rmd` | The five per-chain CSVs from `run_rmsf_full_chain.tcl` |
+| `CDR_RMSF_plotting.Rmd` | `<tcr>_CDR_RMSF.csv`, the CDR-loop RMSF results |
 
 ### Interface SASA — `SASA/`
 
