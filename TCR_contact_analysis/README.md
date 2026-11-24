@@ -129,6 +129,26 @@ ranking of how engaged each residue is, not as an occupancy.
 
 ---
 
+## Shared helpers
+
+The notebooks in this directory depend on two shared libraries, now kept alongside them:
+
+| File | Provides |
+|------|----------|
+| `Contact_Labeled.Rmd` | `load_data_time`, `shape_data_time`, `plot_contact_hist`, `gen_LUT`, `gen_ruler`, `find_cdr`, `highlight_cdr`, `genLabel`, `load_data`, `shape_new_contact_all` |
+| `Color_Helper.Rmd` | The `peptide_col`, `mhc_A_col` and `mhc_B_col` palettes used to colour residues by chain |
+
+> **Note:** the notebooks `source()` these as **`.R`** files — `Color_Helper.R` and
+> `Contact_Time_Labeled.R` — while the copies here are `.Rmd`. The filenames also differ
+> (`Contact_Labeled.Rmd` against `Contact_Time_Labeled.R`), so the `source()` calls still resolve
+> to the external `helper_dir` rather than to these files. Export them as `.R` beside the
+> notebooks, or point `helper_dir` at wherever the `.R` versions live.
+>
+> `Rmd_scripts/Gen_Tally.Rmd` additionally sources `Tally_Helper.R`, which is not in the
+> repository at all.
+
+---
+
 ## Downstream tables
 
 `contact_table.Rmd` turns the `.dat` files above into per-system contact-occupancy tables,
