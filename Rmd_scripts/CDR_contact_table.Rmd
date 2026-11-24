@@ -1,0 +1,552 @@
+---
+title: "CDR–Peptide Contact Tables Across Occupancy Thresholds"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    df_print: paged
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(knitr)
+
+options(
+  dplyr.summarise.inform = FALSE,
+  scipen = 999
+)
+```
+
+# Goal
+
+This notebook generates only the requested contact-count table at each
+occupancy threshold.
+
+Each table has:
+
+- rows = TCRs 06–16
+- columns = `CDR1A`, `CDR2A`, `CDR3A`, `CDR1B`, `CDR2B`, `CDR3B`, `Total`
+- cell value = number of unique CDR–peptide residue contacts meeting the
+  selected minimum occupancy requirement
+
+All threshold-specific CSV tables are saved together in a **single output
+folder**.
+
+# 1. Configuration
+
+```{r configuration}
+# =============================================================================
+# USER SETTINGS
+# =============================================================================
+
+# Parent directory containing files named 6_1_contact_AB.dat through 16_1_contact_AB.dat.
+# Subdirectories are searched recursively.
+INPUT_ROOT <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/saltbr_contact/TCR_saltbr_contact/"
+
+# Single folder where every threshold-specific contact table will be saved.
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_contact_table/stable_region/CDR_saltbr_contact/"
+
+# Occupancy thresholds to run.
+MIN_OCCUPANCY_PERCENTS <- c(40, 50, 60, 70, 80, 90)
+
+EXPECTED_TCRS <- as.character(6:16)
+
+# Exact input naming convention:
+#   6_1_contact_AB.dat
+#   7_1_contact_AB.dat
+#   ...
+#   16_1_contact_AB.dat
+FILE_PATTERN <- "^([6-9]|1[0-6])_3_saltbr_contact_AB\\.dat$"
+
+LOOP_ORDER <- c(
+  "CDR1A",
+  "CDR2A",
+  "CDR3A",
+  "CDR1B",
+  "CDR2B",
+  "CDR3B"
+)
+
+dir.create(
+  OUTPUT_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+```
+
+# 2. TCR-specific CDR residue ranges
+
+TCR alpha is chain `C`, TCR beta is chain `D`, and peptide is chain `E`.
+
+```{r cdr-ranges}
+cdr_ranges <- tribble(
+  ~tcr, ~loop,    ~tcr_chain, ~start_resid, ~end_resid,
+
+  "6", "CDR1A", "C", 47, 51,
+  "6", "CDR2A", "C", 69, 73,
+  "6", "CDR3A", "C", 108, 121,
+  "6", "CDR1B", "D", 49, 53,
+  "6", "CDR2B", "D", 71, 76,
+  "6", "CDR3B", "D", 113, 127,
+
+  "7", "CDR1A", "C", 53, 58,
+  "7", "CDR2A", "C", 76, 82,
+  "7", "CDR3A", "C", 116, 129,
+  "7", "CDR1B", "D", 49, 53,
+  "7", "CDR2B", "D", 71, 76,
+  "7", "CDR3B", "D", 113, 127,
+
+  "8", "CDR1A", "C", 47, 51,
+  "8", "CDR2A", "C", 69, 73,
+  "8", "CDR3A", "C", 107, 118,
+  "8", "CDR1B", "D", 45, 49,
+  "8", "CDR2B", "D", 67, 72,
+  "8", "CDR3B", "D", 109, 121,
+
+  "9", "CDR1A", "C", 46, 51,
+  "9", "CDR2A", "C", 69, 75,
+  "9", "CDR3A", "C", 109, 121,
+  "9", "CDR1B", "D", 45, 49,
+  "9", "CDR2B", "D", 67, 72,
+  "9", "CDR3B", "D", 109, 124,
+
+  "10", "CDR1A", "C", 47, 53,
+  "10", "CDR2A", "C", 71, 78,
+  "10", "CDR3A", "C", 112, 125,
+  "10", "CDR1B", "D", 44, 48,
+  "10", "CDR2B", "D", 66, 71,
+  "10", "CDR3B", "D", 108, 123,
+
+  "11", "CDR1A", "C", 47, 51,
+  "11", "CDR2A", "C", 69, 73,
+  "11", "CDR3A", "C", 108, 121,
+  "11", "CDR1B", "D", 49, 53,
+  "11", "CDR2B", "D", 71, 76,
+  "11", "CDR3B", "D", 113, 127,
+
+  "12", "CDR1A", "C", 47, 51,
+  "12", "CDR2A", "C", 69, 73,
+  "12", "CDR3A", "C", 108, 121,
+  "12", "CDR1B", "D", 49, 53,
+  "12", "CDR2B", "D", 71, 76,
+  "12", "CDR3B", "D", 113, 127,
+
+  "13", "CDR1A", "C", 45, 50,
+  "13", "CDR2A", "C", 68, 75,
+  "13", "CDR3A", "C", 109, 121,
+  "13", "CDR1B", "D", 44, 49,
+  "13", "CDR2B", "D", 67, 71,
+  "13", "CDR3B", "D", 108, 121,
+
+  "14", "CDR1A", "C", 47, 51,
+  "14", "CDR2A", "C", 69, 73,
+  "14", "CDR3A", "C", 108, 121,
+  "14", "CDR1B", "D", 49, 53,
+  "14", "CDR2B", "D", 71, 76,
+  "14", "CDR3B", "D", 113, 127,
+
+  "15", "CDR1A", "C", 45, 50,
+  "15", "CDR2A", "C", 68, 75,
+  "15", "CDR3A", "C", 109, 121,
+  "15", "CDR1B", "D", 44, 49,
+  "15", "CDR2B", "D", 67, 71,
+  "15", "CDR3B", "D", 108, 121,
+
+  "16", "CDR1A", "C", 47, 51,
+  "16", "CDR2A", "C", 69, 73,
+  "16", "CDR3A", "C", 108, 119,
+  "16", "CDR1B", "D", 44, 49,
+  "16", "CDR2B", "D", 67, 71,
+  "16", "CDR3B", "D", 108, 119
+)
+```
+
+# 3. Helper functions
+
+```{r helpers}
+infer_tcr_from_path <- function(path) {
+
+  file_name <- basename(path)
+
+  # Exact expected filename:
+  #   6_1_contact_AB.dat ... 16_1_contact_AB.dat
+  match <- stringr::str_match(
+    file_name,
+    "^([6-9]|1[0-6])_3_saltbr_contact_AB\\.dat$"
+  )
+
+  if (is.na(match[1, 2])) {
+    return(NA_character_)
+  }
+
+  match[1, 2]
+}
+
+
+parse_contact_file <- function(path) {
+
+  lines <- readLines(
+    path,
+    warn = FALSE
+  )
+
+  lines <- lines[
+    nzchar(trimws(lines))
+  ]
+
+  # Expected example:
+  # C 113 483 GLY - E 4 842 GLU - 95.3 % (3811 frame(s))
+
+  pattern <- paste0(
+    "^\\s*",
+    "([A-Za-z0-9]+)\\s+",
+    "(-?[0-9]+)\\s+",
+    "([0-9]+)\\s+",
+    "([A-Za-z0-9]+)\\s+-\\s+",
+    "([A-Za-z0-9]+)\\s+",
+    "(-?[0-9]+)\\s+",
+    "([0-9]+)\\s+",
+    "([A-Za-z0-9]+)\\s+-\\s+",
+    "([0-9]+(?:\\.[0-9]+)?)\\s*%\\s*",
+    "\\(([0-9]+)\\s+frame"
+  )
+
+  m <- stringr::str_match(
+    lines,
+    pattern
+  )
+
+  tibble(
+    parsed_ok = !is.na(m[, 1]),
+    chain1 = m[, 2],
+    resid1 = suppressWarnings(
+      as.integer(m[, 3])
+    ),
+    resname1 = m[, 5],
+    chain2 = m[, 6],
+    resid2 = suppressWarnings(
+      as.integer(m[, 7])
+    ),
+    resname2 = m[, 9],
+    occupancy_pct = suppressWarnings(
+      as.numeric(m[, 10])
+    ),
+    source_file = path,
+    tcr = infer_tcr_from_path(path)
+  )
+}
+```
+
+# 4. Read all contact files once
+
+```{r read-files}
+contact_files <- list.files(
+  path = INPUT_ROOT,
+  pattern = FILE_PATTERN,
+  recursive = TRUE,
+  full.names = TRUE
+) |>
+  sort()
+
+if (length(contact_files) == 0) {
+  stop(
+    paste0(
+      "No files matching the expected naming convention were found:\n",
+      "  6_1_contact_AB.dat ... 16_1_contact_AB.dat\n",
+      "under:\n",
+      INPUT_ROOT
+    )
+  )
+}
+
+file_manifest <- tibble::tibble(
+  source_file = contact_files,
+  file_name = basename(contact_files),
+  tcr = vapply(
+    contact_files,
+    infer_tcr_from_path,
+    character(1)
+  )
+) |>
+  dplyr::filter(
+    !is.na(tcr),
+    tcr %in% EXPECTED_TCRS
+  ) |>
+  dplyr::mutate(
+    tcr_order = match(
+      tcr,
+      EXPECTED_TCRS
+    )
+  ) |>
+  dplyr::arrange(
+    tcr_order
+  )
+
+missing_tcrs <- setdiff(
+  EXPECTED_TCRS,
+  file_manifest$tcr
+)
+
+if (length(missing_tcrs) > 0) {
+  warning(
+    paste0(
+      "Missing contact_AB.dat file(s) for TCR(s): ",
+      paste(missing_tcrs, collapse = ", ")
+    )
+  )
+}
+
+duplicate_tcrs <- file_manifest |>
+  dplyr::count(
+    tcr,
+    name = "n_files"
+  ) |>
+  dplyr::filter(
+    n_files > 1
+  )
+
+if (nrow(duplicate_tcrs) > 0) {
+  stop(
+    paste0(
+      "More than one matching file was found for at least one TCR. ",
+      "Please keep one  *_1_contact_AB.dat file per TCR."
+    )
+  )
+}
+
+print(
+  file_manifest |>
+    dplyr::select(
+      tcr,
+      file_name,
+      source_file
+    )
+)
+
+all_contacts <- purrr::map_dfr(
+  file_manifest$source_file,
+  parse_contact_file
+)
+
+all_contacts <- all_contacts |>
+  dplyr::filter(
+    parsed_ok,
+    tcr %in% EXPECTED_TCRS
+  )
+```
+
+# 5. Build all CDR–peptide contacts
+
+No occupancy threshold is applied yet.
+
+```{r prepare-cdr-peptide}
+tcr_peptide <- all_contacts |>
+  dplyr::filter(
+    (
+      chain1 %in% c("C", "D") &
+        chain2 == "E"
+    ) |
+      (
+        chain2 %in% c("C", "D") &
+          chain1 == "E"
+      )
+  ) |>
+  dplyr::mutate(
+    tcr_chain = if_else(
+      chain1 %in% c("C", "D"),
+      chain1,
+      chain2
+    ),
+    tcr_resid = if_else(
+      chain1 %in% c("C", "D"),
+      resid1,
+      resid2
+    ),
+    peptide_resid = if_else(
+      chain1 == "E",
+      resid1,
+      resid2
+    )
+  )
+
+
+cdr_peptide_all <- tcr_peptide |>
+  dplyr::inner_join(
+    cdr_ranges,
+    by = c(
+      "tcr",
+      "tcr_chain"
+    ),
+    relationship = "many-to-many"
+  ) |>
+  dplyr::filter(
+    tcr_resid >= start_resid,
+    tcr_resid <= end_resid
+  ) |>
+  dplyr::mutate(
+    loop = factor(
+      loop,
+      levels = LOOP_ORDER,
+      ordered = TRUE
+    ),
+    pair_key = paste(
+      tcr_chain,
+      tcr_resid,
+      "E",
+      peptide_resid,
+      sep = ":"
+    )
+  )
+```
+
+# 6. Function to make one threshold-specific contact table
+
+```{r threshold-function}
+make_contact_table <- function(
+  threshold,
+  contact_data
+) {
+
+  threshold_contacts <- contact_data |>
+    dplyr::filter(
+      occupancy_pct >= threshold
+    ) |>
+    dplyr::arrange(
+      tcr,
+      loop,
+      pair_key,
+      dplyr::desc(occupancy_pct)
+    ) |>
+    dplyr::distinct(
+      tcr,
+      loop,
+      pair_key,
+      .keep_all = TRUE
+    )
+
+  counts_long <- threshold_contacts |>
+    dplyr::count(
+      tcr,
+      loop,
+      name = "n_contacts"
+    ) |>
+    tidyr::complete(
+      tcr = EXPECTED_TCRS,
+      loop = factor(
+        LOOP_ORDER,
+        levels = LOOP_ORDER,
+        ordered = TRUE
+      ),
+      fill = list(
+        n_contacts = 0
+      )
+    )
+
+  contact_table <- counts_long |>
+    tidyr::pivot_wider(
+      names_from = loop,
+      values_from = n_contacts,
+      values_fill = 0
+    ) |>
+    dplyr::mutate(
+      Total =
+        CDR1A +
+        CDR2A +
+        CDR3A +
+        CDR1B +
+        CDR2B +
+        CDR3B
+    ) |>
+    dplyr::select(
+      tcr,
+      CDR1A,
+      CDR2A,
+      CDR3A,
+      CDR1B,
+      CDR2B,
+      CDR3B,
+      Total
+    ) |>
+    dplyr::arrange(
+      factor(
+        tcr,
+        levels = EXPECTED_TCRS
+      )
+    )
+
+  contact_table
+}
+```
+
+# 7. Generate and save one table for every threshold
+
+All CSV files are saved directly into `OUTPUT_DIR`.
+
+```{r run-thresholds, results='asis'}
+contact_tables <- list()
+
+for (threshold in MIN_OCCUPANCY_PERCENTS) {
+
+  contact_table <- make_contact_table(
+    threshold = threshold,
+    contact_data = cdr_peptide_all
+  )
+
+  contact_tables[[paste0(threshold, "pct")]] <-
+    contact_table
+
+  output_file <- file.path(
+    OUTPUT_DIR,
+    paste0(
+      "CDR_peptide_contact_table_",
+      threshold,
+      "pct.csv"
+    )
+  )
+
+  readr::write_csv(
+    contact_table,
+    output_file
+  )
+
+  cat(
+    "\n\n## Minimum occupancy: ",
+    threshold,
+    "%\n\n",
+    sep = ""
+  )
+
+  print(
+    knitr::kable(
+      contact_table,
+      caption = paste0(
+        "CDR–peptide contact counts at ≥ ",
+        threshold,
+        "% occupancy"
+      )
+    )
+  )
+
+  cat("\n\n")
+}
+```
+
+# 8. Files produced
+
+For:
+
+```r
+MIN_OCCUPANCY_PERCENTS <- c(50, 60, 70, 75, 80, 90)
+```
+
+the single output folder will contain only:
+
+```text
+CDR_peptide_contact_table_50pct.csv
+CDR_peptide_contact_table_60pct.csv
+CDR_peptide_contact_table_70pct.csv
+CDR_peptide_contact_table_75pct.csv
+CDR_peptide_contact_table_80pct.csv
+CDR_peptide_contact_table_90pct.csv
+```

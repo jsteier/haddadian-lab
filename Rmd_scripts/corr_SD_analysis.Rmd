@@ -1,0 +1,812 @@
+---
+title: "Allconnect Correlation SD Matrix"
+subtitle: "Rows = TCRs; columns = biological contact types"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    df_print: paged
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(knitr)
+
+options(
+  dplyr.summarise.inform = FALSE,
+  scipen = 999
+)
+
+theme_set(
+  theme_bw(base_size = 13)
+)
+```
+
+# Goal
+
+This notebook constructs the table:
+
+- **Rows:** the 11 TCRs, 06 through 16
+- **Columns:** the eight biological chain-interaction/contact types
+- **Cell value:** the standard deviation of the individual `Corr` values for
+  that specific TCR and contact type
+
+For one TCR/contact type, the calculation is:
+
+```text
+SD = sd(all edge-level correlation coefficients in that group)
+```
+
+R uses the sample standard deviation by default:
+
+```text
+denominator = n - 1
+```
+
+If a TCR/contact type has fewer than two correlation edges, the SD is undefined
+and the table reports `NA`.
+
+# 1. Configuration
+
+Edit this section before running the notebook.
+
+```{r configuration}
+# =============================================================================
+# USER SETTINGS
+# =============================================================================
+
+# Parent directory containing all *_allconnect.csv files.
+# Subdirectories are searched recursively.
+INPUT_ROOT <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trial2/data/correlation_all/correlation_80pct/"
+
+# Directory for CSV tables and figures.
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trial2/data/correlation_all/correlation_80pct/SD_table/"
+
+# File search pattern.
+FILE_PATTERN <- "_allconnect\\.csv$"
+
+# Expected TCRs and their desired row order.
+EXPECTED_TCRS <- sprintf("%02d", 6:16)
+
+# Trial identifier contained in filenames such as 06_1_allconnect.csv.
+# Use "1" for trial 1 or "3" for trial 3.
+TRIAL_ID <- "2"
+
+# TRUE:
+# remove duplicate unordered residue pairs before calculating SD.
+#
+# FALSE:
+# retain every source row exactly as provided.
+REMOVE_DUPLICATE_UNORDERED_PAIRS <- FALSE
+
+# Number of decimal places displayed inside the heatmap/table.
+DISPLAY_DIGITS <- 4
+
+# Fixed column order.
+CONTACT_ORDER <- c(
+  "TCRa-p",
+  "TCRb-p",
+  "TCRa-MHCa",
+  "TCRa-MHCb",
+  "TCRb-MHCa",
+  "TCRb-MHCb",
+  "MHCa-p",
+  "MHCb-p"
+)
+
+dir.create(
+  OUTPUT_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+```
+
+# 2. Contact-type definitions
+
+```{r helper-functions}
+# =============================================================================
+# HELPER FUNCTIONS
+# =============================================================================
+
+infer_system_id <- function(file_path) {
+  basename(file_path) |>
+    tools::file_path_sans_ext() |>
+    stringr::str_remove("_allconnect$")
+}
+
+
+infer_tcr_id <- function(system_id) {
+  stringr::str_extract(
+    system_id,
+    "^\\d+"
+  )
+}
+
+
+infer_trial_id <- function(system_id) {
+  stringr::str_match(
+    system_id,
+    "^\\d+_(\\d+)"
+  )[, 2]
+}
+
+
+extract_segment <- function(residue_label) {
+  stringr::str_extract(
+    as.character(residue_label),
+    "(AP1|BP1|CP1|DP1|EP1)$"
+  )
+}
+
+
+assign_contact_type <- function(segment_i, segment_j) {
+  dplyr::case_when(
+    (segment_i == "CP1" & segment_j == "EP1") |
+      (segment_i == "EP1" & segment_j == "CP1") ~ "TCRa-p",
+
+    (segment_i == "DP1" & segment_j == "EP1") |
+      (segment_i == "EP1" & segment_j == "DP1") ~ "TCRb-p",
+
+    (segment_i == "CP1" & segment_j == "AP1") |
+      (segment_i == "AP1" & segment_j == "CP1") ~ "TCRa-MHCa",
+
+    (segment_i == "CP1" & segment_j == "BP1") |
+      (segment_i == "BP1" & segment_j == "CP1") ~ "TCRa-MHCb",
+
+    (segment_i == "DP1" & segment_j == "AP1") |
+      (segment_i == "AP1" & segment_j == "DP1") ~ "TCRb-MHCa",
+
+    (segment_i == "DP1" & segment_j == "BP1") |
+      (segment_i == "BP1" & segment_j == "DP1") ~ "TCRb-MHCb",
+
+    (segment_i == "AP1" & segment_j == "EP1") |
+      (segment_i == "EP1" & segment_j == "AP1") ~ "MHCa-p",
+
+    (segment_i == "BP1" & segment_j == "EP1") |
+      (segment_i == "EP1" & segment_j == "BP1") ~ "MHCb-p",
+
+    TRUE ~ NA_character_
+  )
+}
+
+
+safe_sd <- function(values) {
+  clean_values <- values[
+    is.finite(values)
+  ]
+
+  if (length(clean_values) < 2) {
+    return(NA_real_)
+  }
+
+  stats::sd(clean_values)
+}
+```
+
+# 3. Find the input files
+
+```{r find-files}
+allconnect_files <- list.files(
+  path = INPUT_ROOT,
+  pattern = FILE_PATTERN,
+  recursive = TRUE,
+  full.names = TRUE
+) |>
+  sort()
+
+if (length(allconnect_files) == 0) {
+  stop(
+    paste0(
+      "No *_allconnect.csv files were found under:\n",
+      INPUT_ROOT
+    )
+  )
+}
+
+# Build the manifest using base R vectorization first. This avoids
+# non-standard-evaluation conflicts from masked tidyverse functions.
+system_ids <- vapply(
+  allconnect_files,
+  infer_system_id,
+  character(1)
+)
+
+tcr_ids <- vapply(
+  system_ids,
+  infer_tcr_id,
+  character(1)
+)
+
+trial_ids <- vapply(
+  system_ids,
+  infer_trial_id,
+  character(1)
+)
+
+file_manifest <- tibble::tibble(
+  source_file = allconnect_files,
+  system_id = system_ids,
+  tcr = tcr_ids,
+  trial = trial_ids
+)
+
+file_manifest <- file_manifest[
+  file_manifest$trial == TRIAL_ID &
+    file_manifest$tcr %in% EXPECTED_TCRS,
+  ,
+  drop = FALSE
+]
+
+file_manifest$tcr <- factor(
+  file_manifest$tcr,
+  levels = EXPECTED_TCRS,
+  ordered = TRUE
+)
+
+file_manifest <- file_manifest[
+  order(file_manifest$tcr),
+  ,
+  drop = FALSE
+]
+
+file_manifest$tcr <- as.character(
+  file_manifest$tcr
+)
+
+rownames(file_manifest) <- NULL
+
+file_manifest
+```
+
+```{r manifest-check}
+missing_tcr_files <- setdiff(
+  EXPECTED_TCRS,
+  file_manifest$tcr
+)
+
+duplicated_tcr_files <- file_manifest |>
+  dplyr::count(
+    .data$tcr,
+    name = "n_files"
+  ) |>
+  dplyr::filter(
+    .data$n_files > 1
+  )
+
+if (length(missing_tcr_files) > 0) {
+  warning(
+    paste0(
+      "No file was found for TCR(s): ",
+      paste(missing_tcr_files, collapse = ", ")
+    )
+  )
+}
+
+if (nrow(duplicated_tcr_files) > 0) {
+  warning(
+    paste0(
+      "More than one allconnect file was found for some TCRs. ",
+      "Review duplicated_tcr_files before interpreting results."
+    )
+  )
+}
+
+duplicated_tcr_files
+```
+
+# 4. Read and classify all correlation edges
+
+```{r read-files}
+read_one_allconnect <- function(file_path) {
+  input_data <- readr::read_csv(
+    file_path,
+    show_col_types = FALSE,
+    progress = FALSE
+  )
+
+  # Remove accidental spaces around headers.
+  names(input_data) <- trimws(
+    names(input_data)
+  )
+
+  # Standardize capitalization.
+  standardized_names <- c(
+    "ires" = "iRes",
+    "jres" = "jRes",
+    "corr" = "Corr"
+  )
+
+  lower_names <- tolower(
+    names(input_data)
+  )
+
+  for (lower_name in names(standardized_names)) {
+    match_position <- which(
+      lower_names == lower_name
+    )
+
+    if (length(match_position) == 1) {
+      names(input_data)[match_position] <-
+        standardized_names[[lower_name]]
+    }
+  }
+
+  required_columns <- c(
+    "iRes",
+    "jRes",
+    "Corr"
+  )
+
+  missing_columns <- setdiff(
+    required_columns,
+    names(input_data)
+  )
+
+  if (length(missing_columns) > 0) {
+    stop(
+      paste0(
+        "Missing required column(s) in:\n",
+        file_path,
+        "\nMissing: ",
+        paste(missing_columns, collapse = ", "),
+        "\nAvailable: ",
+        paste(names(input_data), collapse = ", ")
+      )
+    )
+  }
+
+  system_id_value <- infer_system_id(
+    file_path
+  )
+
+  input_data |>
+    dplyr::transmute(
+      source_file = file_path,
+      system_id = system_id_value,
+      tcr = infer_tcr_id(
+        system_id_value
+      ),
+      trial = infer_trial_id(
+        system_id_value
+      ),
+      iRes = as.character(.data$iRes),
+      jRes = as.character(.data$jRes),
+      Corr = suppressWarnings(
+        as.numeric(.data$Corr)
+      ),
+      segment_i = extract_segment(
+        .data$iRes
+      ),
+      segment_j = extract_segment(
+        .data$jRes
+      ),
+      contact_type = assign_contact_type(
+        .data$segment_i,
+        .data$segment_j
+      ),
+      residue_pair_key = map2_chr(
+        .data$iRes,
+        .data$jRes,
+        ~ paste(
+          sort(c(.x, .y)),
+          collapse = "___"
+        )
+      )
+    )
+}
+
+
+all_edges_raw <- map_dfr(
+  file_manifest$source_file,
+  read_one_allconnect
+)
+
+glimpse(all_edges_raw)
+```
+
+# 5. Quality control
+
+## 5.1 Invalid correlations
+
+```{r invalid-correlation-qc}
+invalid_correlation_rows <- all_edges_raw[
+  is.na(all_edges_raw$Corr) |
+    !is.finite(all_edges_raw$Corr),
+  ,
+  drop = FALSE
+]
+
+invalid_correlation_rows
+```
+
+## 5.2 Unmapped segment pairs
+
+```{r unmapped-qc}
+unmapped_contact_rows <- all_edges_raw[
+  is.na(all_edges_raw$contact_type),
+  ,
+  drop = FALSE
+]
+
+unmapped_contact_rows
+```
+
+## 5.3 Duplicate residue-pair audit
+
+```{r duplicate-qc}
+duplicate_pair_audit <- all_edges_raw |>
+  dplyr::filter(
+    !is.na(contact_type),
+    is.finite(Corr)
+  ) |>
+  dplyr::count(
+    tcr,
+    system_id,
+    contact_type,
+    residue_pair_key,
+    name = "row_count"
+  ) |>
+  dplyr::filter(
+    row_count > 1
+  ) |>
+  dplyr::arrange(
+    tcr,
+    contact_type,
+    dplyr::desc(row_count)
+  )
+
+duplicate_pair_audit
+```
+
+```{r save-qc}
+write_csv(
+  invalid_correlation_rows,
+  file.path(
+    OUTPUT_DIR,
+    "invalid_correlation_rows.csv"
+  )
+)
+
+write_csv(
+  unmapped_contact_rows,
+  file.path(
+    OUTPUT_DIR,
+    "unmapped_contact_rows.csv"
+  )
+)
+
+write_csv(
+  duplicate_pair_audit,
+  file.path(
+    OUTPUT_DIR,
+    "duplicate_pair_audit.csv"
+  )
+)
+```
+
+# 6. Prepare the analysis edges
+
+```{r prepare-analysis-data}
+analysis_edges <- all_edges_raw |>
+  dplyr::filter(
+    .data$tcr %in% EXPECTED_TCRS,
+    .data$trial == TRIAL_ID,
+    !is.na(.data$contact_type),
+    is.finite(.data$Corr)
+  )
+
+if (REMOVE_DUPLICATE_UNORDERED_PAIRS) {
+  analysis_edges <- analysis_edges |>
+    dplyr::arrange(
+      .data$tcr,
+      .data$contact_type,
+      .data$residue_pair_key
+    ) |>
+    dplyr::distinct(
+      .data$tcr,
+      .data$contact_type,
+      .data$residue_pair_key,
+      .keep_all = TRUE
+    )
+}
+
+analysis_edges <- analysis_edges |>
+  dplyr::mutate(
+    tcr = factor(
+      .data$tcr,
+      levels = EXPECTED_TCRS,
+      ordered = TRUE
+    ),
+    contact_type = factor(
+      .data$contact_type,
+      levels = CONTACT_ORDER,
+      ordered = TRUE
+    )
+  )
+
+analysis_edges
+```
+
+# 7. Calculate the SD for every TCR × contact type
+
+```{r calculate-sd}
+sd_long <- analysis_edges |>
+  dplyr::group_by(
+    .data$tcr,
+    .data$contact_type
+  ) |>
+  dplyr::summarise(
+    n_edges = n(),
+    mean_corr = mean(
+      .data$Corr
+    ),
+    sd_corr = safe_sd(
+      .data$Corr
+    ),
+    min_corr = min(
+      .data$Corr
+    ),
+    max_corr = max(
+      .data$Corr
+    ),
+    .groups = "drop"
+  ) |>
+  tidyr::complete(
+    tcr = factor(
+      EXPECTED_TCRS,
+      levels = EXPECTED_TCRS,
+      ordered = TRUE
+    ),
+    contact_type = factor(
+      CONTACT_ORDER,
+      levels = CONTACT_ORDER,
+      ordered = TRUE
+    ),
+    fill = list(
+      n_edges = 0
+    )
+  ) |>
+  dplyr::arrange(
+    .data$tcr,
+    .data$contact_type
+  )
+
+sd_long
+```
+
+The key column is:
+
+```text
+sd_corr
+```
+
+Each value is the SD of all individual edge-level correlation coefficients for
+that TCR and biological contact type.
+
+# 8. Construct the requested matrix
+
+```{r construct-wide-table}
+sd_matrix <- sd_long |>
+  dplyr::select(
+    tcr,
+    contact_type,
+    sd_corr
+  ) |>
+  tidyr::pivot_wider(
+    names_from = contact_type,
+    values_from = sd_corr
+  ) |>
+  dplyr::arrange(
+    .data$tcr
+  ) |>
+  dplyr::select(
+    tcr,
+    any_of(CONTACT_ORDER)
+  )
+
+sd_matrix
+```
+
+# 9. Display the formatted table
+
+```{r formatted-table}
+sd_matrix_display <- sd_matrix |>
+  dplyr::mutate(
+    across(
+      all_of(CONTACT_ORDER),
+      ~ round(
+        .x,
+        digits = DISPLAY_DIGITS
+      )
+    )
+  )
+
+knitr::kable(
+  sd_matrix_display,
+  caption = paste0(
+    "Standard deviation of edge-level allconnect correlation coefficients ",
+    "for each TCR and biological contact type"
+  ),
+  align = c(
+    "l",
+    rep(
+      "r",
+      length(CONTACT_ORDER)
+    )
+  ),
+  na = "NA"
+)
+```
+
+# 10. Save the numerical tables
+
+```{r save-tables}
+write_csv(
+  sd_long,
+  file.path(
+    OUTPUT_DIR,
+    "allconnect_correlation_sd_long.csv"
+  )
+)
+
+write_csv(
+  sd_matrix,
+  file.path(
+    OUTPUT_DIR,
+    "allconnect_correlation_sd_matrix.csv"
+  )
+)
+
+edge_count_matrix <- sd_long |>
+  dplyr::select(
+    tcr,
+    contact_type,
+    n_edges
+  ) |>
+  tidyr::pivot_wider(
+    names_from = contact_type,
+    values_from = n_edges,
+    values_fill = 0
+  ) |>
+  dplyr::arrange(
+    tcr
+  ) |>
+  dplyr::select(
+    tcr,
+    any_of(CONTACT_ORDER)
+  )
+
+write_csv(
+  edge_count_matrix,
+  file.path(
+    OUTPUT_DIR,
+    "allconnect_edge_count_matrix.csv"
+  )
+)
+```
+
+# 11. Heatmap version of the table
+
+This produces the same 11 × 8 matrix visually. The cell labels are the actual
+SD values.
+
+```{r heatmap, fig.width=13, fig.height=8}
+sd_heatmap <- sd_long |>
+  ggplot(
+    aes(
+      x = contact_type,
+      y = tcr,
+      fill = sd_corr
+    )
+  ) +
+  geom_tile(
+    color = "white",
+    linewidth = 0.7
+  ) +
+  geom_text(
+    aes(
+      label = if_else(
+        is.na(sd_corr),
+        "NA",
+        formatC(
+          sd_corr,
+          format = "f",
+          digits = DISPLAY_DIGITS
+        )
+      )
+    ),
+    size = 3.6
+  ) +
+  scale_fill_viridis_c(
+    option = "C",
+    na.value = "grey90",
+    name = "Correlation\nSD"
+  ) +
+  scale_x_discrete(
+    drop = FALSE
+  ) +
+  scale_y_discrete(
+    drop = FALSE,
+    limits = rev(EXPECTED_TCRS)
+  ) +
+  coord_fixed() +
+  labs(
+    title = "Allconnect correlation SD by TCR and contact type",
+    subtitle = paste0(
+      "Each cell is the sample SD of individual edge-level Corr values; ",
+      "trial ",
+      TRIAL_ID
+    ),
+    x = "Biological contact type",
+    y = "TCR"
+  ) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_text(
+      angle = 35,
+      hjust = 1
+    )
+  )
+
+sd_heatmap
+```
+
+```{r save-heatmap}
+ggsave(
+  filename = file.path(
+    OUTPUT_DIR,
+    "allconnect_correlation_sd_heatmap.png"
+  ),
+  plot = sd_heatmap,
+  width = 13,
+  height = 8,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+# 12. Edge-count table
+
+Always interpret the SD together with the number of edges used to calculate
+it. A cell based on two edges is much less stable than one based on many
+edges.
+
+```{r edge-count-table}
+knitr::kable(
+  edge_count_matrix,
+  caption = "Number of correlation edges contributing to each SD cell",
+  align = c(
+    "l",
+    rep(
+      "r",
+      length(CONTACT_ORDER)
+    )
+  )
+)
+```
+
+# 13. Interpretation
+
+For example, the cell at:
+
+```text
+row = TCR 06
+column = TCRa-MHCa
+```
+
+contains:
+
+```text
+sd(Corr values for all CP1–AP1 correlated residue pairs in TCR 06)
+```
+
+This is different from an SD across TCR averages. Here, every cell describes
+the variation among individual correlation edges **within one specific TCR and
+one specific biological chain interaction**.
+
+# 14. Session information
+
+```{r session-info}
+sessionInfo()
+```

@@ -1,0 +1,438 @@
+```{r, Load Required Packages}
+# STEP0: run this & comment it out when done
+install.packages(ggplot2)
+install.packages(dplyr)
+install.packages(viridis)
+
+# STEP1: run this chunk
+
+library(ggplot2)
+library(dplyr)
+library(viridis)
+```
+
+```{r, define desired TCRs}
+# STEP2: replace "6", "7", "12" with names of desired TCRs. You are allowed to have only 1 name.
+# Make sure that the string matches what you defined for <name of tcr> when using fResPair in VMD
+suffixes <- c("6", "7", "12")
+```
+
+```{r, Loading functions}
+#STEP3: run this chunk
+
+load_data <- function(filename_generic, variable_generic, suffixes) {
+  for (suffix in suffixes) {
+    file_name <- paste0(suffix, "_", filename_generic)
+    
+    
+    if (file.exists(file_name)) {
+      assign(paste0(variable_generic, suffix), read.table(file_name, header = TRUE, na.strings = c("NA", "N/A")), envir = .GlobalEnv)
+    } else {
+
+      message("File not found: ", file_name)
+    }
+  }
+}
+```
+
+```{r}
+#STEP4: replace path with your own, to folder containing #contact_all.dat files
+setwd("REPLACE ME")
+#example: setwd("/full/path/to/TCR/all_TCR_complex/Analysis/new_contact_map")
+
+#STEP5: run this chunk
+
+# load_data takes in:
+# 1. suffix (contact_all.dat) for all data files containing contact information. 
+#    An example file that can be loaded: 12_contact_all.dat
+# 2. what each data's new variable name should be.
+#    If loading 12_contact_all.dat, This example creates a new dataframe called: new_contact_all12
+# 3. prefix (character vector containing name of each TCR)
+#    c("6", "7", "12") indicates that the function is loading contact information for TCR6, TCR7, TCR12
+
+load_data("contact_all.dat", "new_contact_all", suffixes)
+
+
+# shape_new_contact_all: groups "contact" table data. Takes in a character vector containing TCR numbers.
+# example vector: c("6", "7", "8", "9", "7_1GLY"). 
+# creates new variables called shaped_new_contact_all###
+
+shape_new_contact_all <- function(suffixes){
+  for (suffix in suffixes){
+    variable <- paste0("new_contact_all", suffix)
+    output <- mget(variable, envir = .GlobalEnv)[[1]]
+    
+    #Group info into columns
+    output$Residue <- paste0(output[,5], " ", output[,3])
+    output$Peptide_Residue <- paste0(output[,10], " ", output[,8])
+    
+    output$Residue_Chain <- output[,2]
+    output$Residue_Index <- output[,4]
+    output$Peptide_Index <- output[,9]
+    
+    output$Frame <- output[,1]
+    output$Distance <- output[,12]
+    
+    #Assign factors & order
+    output$Residue_Factor <- factor(interaction(output$Residue, output$Residue_Index, drop = TRUE))
+    output$Peptide_Residue <- factor(output$Peptide_Residue, levels = unique(output[order(output$Peptide_Index), ]$Peptide_Residue))
+    
+    output <- output[order(output$Frame, output$Residue_Index), ]
+    
+    output_name <- paste0("shaped_new_contact_all", suffix)
+    
+    assign(output_name, output[, c("Frame", "Residue", "Residue_Chain", "Residue_Index", "Residue_Factor", "Peptide_Residue", "Peptide_Index", "Distance")], envir = .GlobalEnv)
+  }
+}
+
+shape_new_contact_all(suffixes)
+```
+
+```{r, define color palette for peptide antigen residues}
+# STEP6: 
+# Define a consistent color palette for Peptide_Residue
+# Replace characters on the left. 
+# (It's okay to add/delete rows if the peptide is longer than 12 amino acids)
+
+peptide_residue_colors <- c(
+  "ILE 1" = "lightskyblue",  # Tomato red
+  "ASN 2" = "blue",  # Steel blue
+  "VAL 3" = "lightgreen",  # Lime green
+  "GLU 4" = "darkgreen",
+  "LEU 5" = "hotpink",
+  "SER 6" = "red3",  # Blue violet
+  "HSD 7" = "tan1",  # Orange
+  "LEU 8" = "brown4",  # Turquoise
+  "GLY 9" = "plum",  # Forest green
+  "LYS 10" = "purple", # Gold
+  "LYS 11" = "black", # Dark gray
+  "LYS 12" = "gray"  # Deep pink
+)
+
+# STEP7: Run this chunk
+palette <- data.frame(
+  residue = names(peptide_residue_colors),
+  ord = seq_along(peptide_residue_colors),
+  col = peptide_residue_colors
+) %>%
+  mutate(
+    residue = factor(residue, levels = residue[order(ord, decreasing = FALSE)])
+  )
+
+##take a look at the colors:
+ggplot()+
+  geom_bar(data = palette,
+           aes(y = residue, fill = residue))+
+  scale_fill_manual(values = peptide_residue_colors, name = "Peptide Residues") #+
+  #theme(legend.position = "bottom")+
+  #guides(fill=guide_legend(nrow=2, byrow = TRUE))
+
+```
+
+```{r, plotting function (not time accurate)}
+# STEP8: Run this chunk
+plot_contact_dots <- function(table, title) {
+  test2 <- table[table$Residue_Chain == "C" | table$Residue_Chain == "D", ]
+  
+  p <- ggplot(test2, aes(x = Residue, y = Distance)) + 
+    ggtitle(title) +
+    xlab("TCR_Residues") +
+    ylab("Distance between TCR CA & Peptide CA (Angstroms)") +
+    
+    # Dotplot with stack groups enabled
+    geom_dotplot(aes(fill = Peptide_Residue), #, color = Peptide_Residue), 
+                 color = NA, 
+                 binaxis = 'y', 
+                 stackdir = 'center', 
+                 stackratio = 0.05, 
+                 binwidth = 0.1, 
+                 dotsize = 0.1, 
+                 stackgroups = TRUE, # Ensures dots stack within their x-axis category
+                 alpha = 1,
+                 show.legend = TRUE) +
+    
+    #use manually defined colors for peptides
+    scale_fill_manual(values = peptide_residue_colors) + 
+    
+    xlab("TCR residues") +
+    theme_bw() +
+    labs(fill = "Peptide Residue")
+
+  return(p)
+}
+```
+
+```{r}
+# STEP9: take a look at this plot.
+# REPLACE the "6" in "shaped_new_contact_all6" with something defined in the variable 'suffixes'
+# Then run this chunk
+
+# It should look like a wonkier version of the finished graph
+# make sure that the colors chosen look ok!
+plot_contact_dots(shaped_new_contact_all6 , "title")
+
+```
+
+```{r, more labels: CDR range, ruler, etc}
+# get index for CDR range from table, then match with "XXX ###" format from table
+# STEP10: replace the path to your CDR_ranges.csv file
+CDR_ranges <- read.csv("REPLACEME", header = TRUE)
+#example: CDR_ranges <- read.csv("/full/path/to/TCR/all_TCR_complex/CDR_ranges.csv", header = TRUE)
+
+# STEP11: run this chunk
+
+
+# find_cdr: find lower & upper resid bounds for specified CDR.
+# Example usage:
+# find_cdr(tcr = "11", chain = "C", CDR_num = "3", min_max = "min") --> min resid for CDR3, chain A, TCR11
+# find_cdr(tcr = "11", chain = "D", CDR_num = "1", min_max = "max") --> max resid for CDR1, chain B, TCR11
+# C & D are chain names in pdb file
+find_cdr <- function(tcr, chain, CDR_num, min_max) {
+  tcr_chain <- ifelse(chain == "C", "A", "B")
+  
+  indexing <- paste0(tcr_chain, "_CDR", CDR_num, "_")
+  index_value <- as.numeric(CDR_ranges[CDR_ranges$Column.1 == tcr, paste0(indexing, min_max)])
+  lower <- as.numeric(CDR_ranges[CDR_ranges$Column.1 == tcr, paste0(indexing, "min")])
+  upper <- as.numeric(CDR_ranges[CDR_ranges$Column.1 == tcr, paste0(indexing, "max")])
+  
+  data <- mget(paste0("shaped_new_contact_all", tcr), envir = .GlobalEnv)[[1]]
+  
+ 
+  residues <- unique(data[data$Residue_Chain == chain, "Residue"])
+  residue_factors <- unique(data[data$Residue_Chain == chain, "Residue_Factor"])
+  residue_positions <- sapply(strsplit(as.character(residues), " "), `[`, 2)
+  
+
+  while (is.na(residues[match(as.character(index_value), residue_positions)]) 
+         && index_value %in% (lower : upper)) {
+    index_value <- ifelse(min_max == "min",  index_value + 1, index_value - 1)
+  }
+  
+  matched_residue <- residue_factors[match(as.character(index_value), residue_positions)]
+  return(as.factor(matched_residue))
+}
+
+
+# highlight_cdr: function used to highlight CDR regions in graphs
+highlight_cdr <- function(tcr, chain, CDR_num, CDR_color, x_values, gpb) {
+  #print(CDR_color)
+  
+  id <- find_cdr(tcr, chain, CDR_num, "min")
+  layer <- as.numeric(CDR_num) + 2
+  
+  if (is.na(id) || (gpb$data[[layer]]$xmin > length(x_values[!is.na(x_values)]))) {
+    return(list())
+  } else {
+    #return(c(gpb$data[[layer]]$xmin, gpb$data[[layer]]$xmax))
+    return(list(
+      annotate(
+        "rect", ymin = -Inf, ymax = Inf,
+        xmin = gpb$data[[layer]]$xmin - 0.5, xmax = gpb$data[[layer]]$xmax + 0.5,
+        fill = CDR_color, alpha = 0.1
+      ),
+      annotate(
+        "text", x = mean(c(gpb$data[[layer]]$xmin, gpb$data[[layer]]$xmax)), y = 3.45,
+        color = "black", size = 3, label = paste0("CDR", CDR_num)
+      )
+    ))
+  }
+}
+
+
+# gen_ruler takes in:
+# 1) length of occurance in frames. The time in ns depends on the dcd trajectory
+# 2) "factor"(name) of the last TCR residue, ensures gen_ruler is located in the bottom_right of the graph
+gen_ruler <- function(occurance, last_res_factor){
+  # Convert last_res_factor to character and split it, then take the first part
+  residue_split <- strsplit(as.character(last_res_factor), "\\.")[[1]][1]
+  
+  ruler <- data.frame(Frame = rep(9999, occurance), 
+                      Residue = rep(residue_split, occurance), 
+                      Residue_Chain = rep("dummy", occurance), 
+                      Residue_Index = rep(999, occurance), 
+                      Residue_Factor = rep(last_res_factor, occurance),
+                      Peptide_Residue = rep("test", occurance), 
+                      Peptide_Index = rep(990, occurance), 
+                      Distance = rep(3.25, occurance))
+  return(ruler)
+}
+
+
+
+
+```
+
+
+```{r}
+
+
+plot_contact_hist <- function(tcr, protein, chain){
+  
+  test2 <- mget(paste0("shaped_new_contact_all", tcr), envir = .GlobalEnv)[[1]]
+  test2 <- test2[test2$Residue_Chain == chain, ]
+  
+  last_resid <- max(test2$Residue_Index)
+  last_residue <- tail(test2$Residue_Factor[test2$Residue_Index == last_resid], n = 1)
+  
+  # adds dummy data & generates a "ruler" of 20ns
+  # STEP12: change 400 to desired length of time (# of frames)
+  ruler <- gen_ruler(400, last_residue)
+  test2 <- rbind(test2, ruler)
+  
+  label_df <- unique(test2[c("Residue", "Residue_Factor")])
+  p <- ggplot(test2, aes(x = Residue_Factor, y = Distance)) + 
+
+    # Dotplot with stack groups enabled
+    geom_dotplot(aes(fill = Peptide_Residue), 
+                 color = NA, 
+                 binaxis = 'y', 
+                 stackdir = 'center', 
+                 stackratio = 0.05,        
+                 binwidth = 0.1,        # MODIFY ME TO ADJUST number of bars (larger number = less)
+                 dotsize = 0.4,      
+                 stackgroups = TRUE, 
+                 alpha = 1,
+                 show.legend = TRUE) +
+    
+    scale_x_discrete(labels = label_df[order(label_df$Residue_Factor), ]$Residue)+
+    scale_fill_manual(values = peptide_residue_colors) + 
+    
+    annotate(
+      "text",
+      x = last_residue, 
+      y = 3.40, 
+      label = "20 ns",
+      color = "red", size = 3, fontface = "bold"
+    ) +
+
+    
+    annotate("rect", ymin= -Inf, ymax = Inf,
+             xmin = find_cdr(tcr, chain, CDR_num = "1", min_max = "min"),
+             xmax = find_cdr(tcr, chain, "1", "max"),
+             fill = "pink", alpha=0.1)+
+ 
+    annotate("rect", ymin= -Inf, ymax = Inf,
+             xmin = find_cdr(tcr, chain, CDR_num = "2", min_max = "min"),
+             xmax = find_cdr(tcr, chain, "2", "max"),
+             fill = "green", alpha=0.1)+
+    
+    annotate("rect", ymin= -Inf, ymax = Inf,
+             xmin = find_cdr(tcr, chain, CDR_num = "3", min_max = "min"),
+             xmax = find_cdr(tcr, chain, "3", "max"),
+             fill = "yellow", alpha=0.1)+
+    
+    theme_bw() +
+    labs(fill = "Peptide Residue")
+  
+   
+  # save plot info
+   gpb <- ggplot_build(p)
+  
+   
+  # modify plot info for conversion from dots -> |
+   gptable <- ggplot_gtable(gpb)
+   
+   line_data <- gpb$data[[1]] %>%
+     mutate(
+       group = as.factor(group),                        #Ensure groups remain categorical
+       ymin = stackpos/max(stackpos) - 0.05,            #Adjust the line height for aesthetics
+       ymax = stackpos/max(stackpos) + 0.05,            #Adjust the line height for aesthetics
+       fill_color = fill,                               #Map the original fill color
+       peptide_residue_name = test_gpb$plot$data$Peptide_Residue
+     )
+   #return(line_data)
+
+   
+   if (length(gpb$data) >= 6 && !is.null(gpb$data[[6]]) && nrow(gpb$data[[6]]) > 0) {
+     corr_data <- gpb$data[[6]] %>%
+       mutate(
+         x = x,
+         fill = if ("fill" %in% colnames(gpb$data[[6]])) {
+           sapply(fill, function(f) { names(peptide_residue_colors)[peptide_residue_colors == f] })
+         } else {
+           "gray"
+         }
+       )
+   }
+   
+    #Get x-axis labels
+   test <- mget("panel_params", gpb[["layout"]])[[1]][[1]]
+   lim <- mget("breaks", test[[1]])[[1]]
+   
+   
+    #Custom plot with vertical lines
+   finalp <- ggplot(line_data, aes(x = x + stackpos/(2.5 * max(stackpos)), y = y, fill = peptide_residue_name)) +
+     
+     #CDR1
+     highlight_cdr(tcr, chain, "1", "pink", lim, gpb)+
+     
+     #CDR2
+     highlight_cdr(tcr, chain, "2", "green", lim, gpb)+
+     
+     #CDR3
+     highlight_cdr(tcr, chain, "3", "yellow", lim, gpb)+
+     
+#STEP13: modify <size> if you want to modify thickness of bars
+     geom_point(
+       shape = "|",
+       size = 0.6,
+       position = "identity",
+       show.legend = TRUE,
+       #aes(color = line_data$fill)
+     )+
+
+#STEP14: modify <y> if you want to change y-position of label for ruler
+#change <label> to appropriate time in ns, if you defined ruler of different length
+     annotate(
+       "text",
+       x = length(unique(line_data$x)), 
+       y = 3.45, 
+       label = "20 ns",
+       color = "red", size = 3, fontface = "bold"
+     ) +
+     
+#STEP15: modify axis labels as desired
+     ggtitle(paste0("TCR-H", tcr, ", ", ifelse(chain == "C", "α", "β"), " chain")) +
+     xlab(paste(protein, "Residues")) +
+     ylab("Distance (Å)") +
+     scale_x_continuous(breaks = 1:length(unique(line_data$x)),
+                        labels = sapply(strsplit(na.omit(lim[1:length(unique(line_data$x))]), "\\."), `[`, 1)) + 
+     theme_bw() +
+     theme(
+       #axis.text.x = element_text(angle = 45, hjust = 1),  #tiles axis text if needed
+       #legend.position = "none"             #Remove the redundant legend if needed
+     )+
+     scale_fill_manual(values = peptide_residue_colors)
+     
+   return(finalp)
+  
+ }
+#STEP16: run this chunk
+```
+
+```{r}
+#STEP17: test out the function & modify if necessary
+# REPLACE the "6" with something defined in the variable 'suffixes'
+plot_contact_hist("6", "TCR", "C")
+
+```
+
+
+
+```{r}
+#STEP18: replace path with desired folder where you want to save your graphs
+path <- "REPLACEME"
+#example: 
+#path <- "/full/path/to/TCR/all_TCR_complex/Analysis/new_contact_map/corr_labeled/"
+
+#STEP19: run chunk to save graphs as PNG files
+for (i in suffixes){
+  ggsave(paste0(path, i, "_A.png"), plot = plot_contact_hist(i, "TCR", "C"), device = "png", width = 8, height = 3.5)
+  ggsave(paste0(path, i, "_B.png"), plot = plot_contact_hist(i, "TCR", "D"), device = "png", width = 8, height = 3.5)
+}
+
+# Note: this files does not include the labeling of correlation values for each peptide-TCR pair. That is a whole other beast & requires learning dynamical network analysis.
+```
+
+
+
