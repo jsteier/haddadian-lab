@@ -52,7 +52,8 @@ canonical ensemble during free-energy analysis.
 ```
 .
 ├── TCR_contact_analysis/   # VMD/TCL residue-pair contact analysis + contact tables
-│   └── CDR-pep_dis/        # CDR loop to peptide centre-of-geometry distances
+│   ├── CDR-pep_dis/        # CDR loop to peptide centre-of-geometry distances
+│   └── trial_contact_combined/  # Contacts combined across trials (3 methodologies)
 ├── RMSD/                   # Chain-wise, domain, and interface RMSD, and its plotting
 ├── RMSF/                   # Per-residue Cα RMSF (full chain and interface)
 ├── SASA/                   # Interface solvent-accessible surface area

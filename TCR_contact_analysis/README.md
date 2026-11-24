@@ -144,6 +144,15 @@ with per-TCR tables and a contact-count summary. Set `target_chain`, `target_res
 `target_resname`, `data_dir` and `contact_file_pattern`; the output directory, captions and CSV
 filenames are derived from them.
 
+`trial_contact_combined/` holds three notebooks that combine contacts across trials by different
+methodologies, kept separate for now rather than merged:
+
+| Notebook | Lines |
+|----------|------:|
+| `tcr_contact_trial_combined.Rmd` | 873 |
+| `multi_trial_TCR_contact_table.Rmd` | 581 |
+| `combined_multitrial_tcr_contact.Rmd` | 388 |
+
 `CDR-pep_dis/CDR-peptide_distance.Rmd` plots the centre-of-geometry distances produced by
 `CDR-pep_dis/run_cdr-p_dis.tcl`.
 
