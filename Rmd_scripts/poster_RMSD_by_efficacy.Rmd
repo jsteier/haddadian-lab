@@ -26,8 +26,16 @@ dir.create(
   showWarnings = FALSE
 )
 
-# Expected filenames, built as <tcr_num><FILE_SUFFIX>:
-# 6_1_interface_rmsd.dat ... 16_1_interface_rmsd.dat
+# Which TCR set to plot.
+#   "numbered" -> the 11-clonotype panel, 6 through 16
+#   "mcc"      -> the four MCC TCRs: 5C-C7, AND, M2-3, M4-3
+DATASET <- "numbered"
+
+# Expected filenames, built as <tcr_id><FILE_SUFFIX>:
+#   numbered: 6_1_interface_rmsd.dat ... 16_1_interface_rmsd.dat
+#   mcc:      5C-C7_1_interface_rmsd.dat, AND_1_interface_rmsd.dat, ...
+# MCC-TCR_RMSD_plotting.Rmd matched "*4_interface_rmsd.dat" for its MCC inputs,
+# so set this to "_4_interface_rmsd.dat" if that is the trial you are plotting.
 FILE_SUFFIX <- "_1_interface_rmsd.dat"
 
 # ============================================================
@@ -64,47 +72,69 @@ Y_AXIS_PADDING_FRACTION <- 0.05
 # Metadata and colors
 
 ```{r metadata}
-tcr_map <- tibble(
-  tcr_num = as.character(6:16),
-  #tcr_num = as.character(6,7,11),
-  label = c(
-    "6**", "7", "8", "9**", "10", "11*",
-    "12**", "13**", "14*", "15*", "16*"
-  ),
-  efficacy = c(
-    "Effective", "Ineffective", "Ineffective", "Effective",
-    "Ineffective", "Mixed", "Effective", "Effective",
-    "Mixed", "Mixed", "Mixed"
+# Per-dataset metadata. Efficacy follows the project's asterisk convention:
+# ** = Effective, * = Mixed/intermediate, no asterisk = Ineffective.
+# The MCC set has no ineffective member, so that group plot is skipped.
+
+if (DATASET == "numbered") {
+
+  tcr_map <- tibble(
+    tcr_num = as.character(6:16),
+    label = c(
+      "6**", "7", "8", "9**", "10", "11*",
+      "12**", "13**", "14*", "15*", "16*"
+    ),
+    efficacy = c(
+      "Effective", "Ineffective", "Ineffective", "Effective",
+      "Ineffective", "Mixed", "Effective", "Effective",
+      "Mixed", "Mixed", "Mixed"
+    )
   )
+
+  tcr_colors <- c(
+    "6**"  = "#E41A1C",
+    "7"    = "#377EB8",
+    "8"    = "#4DAF4A",
+    "9**"  = "#984EA3",
+    "10"   = "#FF7F00",
+    "11*"  = "#A65628",
+    "12**" = "#F781BF",
+    "13**" = "#999999",
+    "14*"  = "#00BFC4",
+    "15*"  = "#B3DE69",
+    "16*"  = "#000000"
+  )
+
+} else if (DATASET == "mcc") {
+
+  tcr_map <- tibble(
+    tcr_num = c("5C-C7", "AND", "M2-3", "M4-3"),
+    label   = c("5C-C7*", "AND*", "M2-3**", "M4-3**"),
+    efficacy = c("Mixed", "Mixed", "Effective", "Effective")
+  )
+
+  # Same assignment used by MCC-TCR_RMSD_plotting.Rmd.
+  tcr_colors <- c(
+    "5C-C7*" = "#377EB8",
+    "AND*"   = "#4DAF4A",
+    "M2-3**" = "#E41A1C",
+    "M4-3**" = "#984EA3"
+  )
+
+} else {
+  stop("DATASET must be \"numbered\" or \"mcc\".")
+}
+
+# Displayed legend labels. Defaults to the label itself; edit a value on the
+# right to relabel one TCR in the figures without touching tcr_map.
+tcr_legend_labels <- setNames(
+  tcr_map$label,
+  tcr_map$label
 )
 
-tcr_colors <- c(
-  "6**"  = "#E41A1C",
-  "7"    = "#377EB8",
-  "8"    = "#4DAF4A",
-  "9**"  = "#984EA3",
-  "10"   = "#FF7F00",
-  "11*"  = "#A65628",
-  "12**" = "#F781BF",
-  "13**" = "#999999",
-  "14*"  = "#00BFC4",
-  "15*"  = "#B3DE69",
-  "16*"  = "#000000"
-)
-
-# Edit only the values on the right to change displayed legend labels.
-tcr_legend_labels <- c(
-  "6**"  = "6**",
-  "7"    = "7",
-  "8"    = "8",
-  "9**"  = "9**",
-  "10"   = "10",
-  "11*"  = "11*",
-  "12**" = "12**",
-  "13**" = "13**",
-  "14*"  = "14*",
-  "15*"  = "15*",
-  "16*"  = "16*"
+stopifnot(
+  all(tcr_map$label %in% names(tcr_colors)),
+  !any(duplicated(tcr_map$tcr_num))
 )
 
 efficacy_levels <- c(
