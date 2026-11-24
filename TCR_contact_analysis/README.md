@@ -129,6 +129,18 @@ ranking of how engaged each residue is, not as an occupancy.
 
 ---
 
+## Downstream tables
+
+`contact_table.Rmd` turns the `.dat` files above into per-system contact-occupancy tables,
+counting how many residue pairs exceed a set of contact-time cutoffs, broken down by chain pair.
+Set `side` to `"TCR"` or `"pMHC"` and point it at the directory holding the `*_contact_AB.dat`
+files. See the notebook's own header for the configuration block.
+
+`CDR-pep_dis/CDR-peptide_distance.Rmd` plots the centre-of-geometry distances produced by
+`CDR-pep_dis/run_cdr-p_dis.tcl`.
+
+---
+
 ## Chain conventions
 
 | Component | Chain | Segment |
