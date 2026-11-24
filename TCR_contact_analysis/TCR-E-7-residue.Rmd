@@ -1,10 +1,24 @@
 ---
-title: "Contacts with Peptide Residue E7 HSD"
+title: "Contacts with a Peptide Residue"
 output:
   html_document:
     toc: true
     toc_float: true
 ---
+
+Lists every residue in contact with one chosen peptide residue, per TCR, from the
+`*_contact_AB.dat` files written by the contact scripts in this directory.
+
+This replaces two near-identical notebooks that differed only in which peptide residue they
+targeted and which contact type they read:
+
+| Replaced notebook        | Residue  | Contact type |
+|--------------------------|----------|--------------|
+| `TCR-E-HSD-contacts.Rmd` | E7 HSD   | hydrogen bonds |
+| `TCR-E-LEU-contact.Rmd`  | E7 LEU   | salt bridges |
+
+Set the target residue and the input directory below; everything downstream — output
+directory, table captions, per-TCR headings and CSV filenames — is derived from them.
 
 ```{r setup, message=FALSE, warning=FALSE}
 library(tidyverse)
@@ -13,24 +27,36 @@ library(tidyverse)
 # USER SETTINGS
 # ============================================================
 
-# Folder containing:
-# 6_3_contact_AB.dat
-# 7_3_contact_AB.dat
-# ...
-# 16_3_contact_AB.dat
+# Target peptide residue.
+target_chain   <- "E"
+target_resid   <- 7
+target_resname <- "HSD"
+
+# Folder containing the per-TCR contact files, e.g.
+#   6_1_hbond_contact_AB.dat ... 16_1_hbond_contact_AB.dat
 data_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/hbond_contact/TCR_hbond_contact/"
 
-# Output folder
-output_dir <- file.path(data_dir, "E7_HSD_contact_tables")
-dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-
-# Target peptide residue
-target_chain <- "E"
-target_resid <- 7
-target_resname <- "HSD"
+# Which contact files to read. This MUST match the contact type held in data_dir:
+#   hydrogen bonds -> "^[0-9]+_1_hbond_contact_AB\\.dat$"
+#   salt bridges   -> "^[0-9]+_1_saltbr_contact_AB\\.dat$"
+#   heavy atoms    -> "^[0-9]+_1_contact_AB\\.dat$"
+contact_file_pattern <- "^[0-9]+_1_hbond_contact_AB\\.dat$"
 ```
 
-```{r}
+```{r derived}
+# Tags used for output paths, filenames, captions and headings.
+target_tag   <- paste0(target_chain, target_resid, "_", toupper(target_resname))
+target_label <- paste0(target_chain, target_resid, " ", toupper(target_resname))
+
+output_dir <- file.path(data_dir, paste0(target_tag, "_contact_tables"))
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+cat("Target residue :", target_label, "\n")
+cat("Input pattern  :", contact_file_pattern, "\n")
+cat("Output folder  :", output_dir, "\n")
+```
+
+```{r metadata}
 tcr_map <- tibble(
   tcr_num = sprintf("%02d", 6:16),
   tcr = paste0("H", 6:16),
@@ -56,24 +82,25 @@ tcr_map <- tibble(
 tcr_map
 ```
 
-```{r}
+```{r locate-files}
 contact_files <- list.files(
   path = data_dir,
-  pattern = "^[0-9]+_1_hbond_contact_AB\\.dat$",
+  pattern = contact_file_pattern,
   full.names = TRUE
 )
 
 if (length(contact_files) == 0) {
   stop(
-    "No files matching #_3_contact_AB.dat were found in:\n",
-    data_dir
+    "No files matching ", contact_file_pattern, " were found in:\n",
+    data_dir,
+    "\nCheck that contact_file_pattern matches the contact type in data_dir."
   )
 }
 
 contact_files
 ```
 
-```{r}
+```{r read-contacts}
 extract_tcr_num <- function(file_path) {
   number <- stringr::str_extract(
     basename(file_path),
@@ -152,7 +179,7 @@ read_contact_file <- function(file_path) {
 }
 ```
 
-```{r}
+```{r combine}
 all_contacts <- purrr::map_dfr(
   contact_files,
   read_contact_file
@@ -171,7 +198,7 @@ all_contacts <- purrr::map_dfr(
 dplyr::glimpse(all_contacts)
 ```
 
-```{r}
+```{r select-target}
 target_contacts <- all_contacts %>%
   dplyr::mutate(
     target_is_side_1 =
@@ -197,7 +224,7 @@ target_contacts <- all_contacts %>%
     target_resid = target_resid,
     target_amino_acid = target_resname,
 
-    # Select the residue opposite E7 HSD
+    # Select the residue opposite the target
     interacting_chain = dplyr::if_else(
       target_is_side_1,
       chain_2,
@@ -233,10 +260,17 @@ target_contacts <- all_contacts %>%
     interacting_resid
   )
 
+if (nrow(target_contacts) == 0) {
+  warning(
+    "No contacts with ", target_label, " were found in any file. ",
+    "Check target_resname against the residue names in the data."
+  )
+}
+
 target_contacts
 ```
 
-```{r}
+```{r deduplicate}
 target_contacts_unique <- target_contacts %>%
   dplyr::group_by(
     tcr_num,
@@ -260,8 +294,8 @@ target_contacts_unique <- target_contacts %>%
 target_contacts_unique
 ```
 
-```{r}
-combined_E7_HSD_table <- target_contacts_unique %>%
+```{r combined-table}
+combined_target_table <- target_contacts_unique %>%
   dplyr::select(
     tcr_num,
     tcr,
@@ -275,13 +309,13 @@ combined_E7_HSD_table <- target_contacts_unique %>%
   )
 
 knitr::kable(
-  combined_E7_HSD_table,
+  combined_target_table,
   digits = 1,
-  caption = "All contacts involving peptide residue E7 HSD"
+  caption = paste("All contacts involving peptide residue", target_label)
 )
 ```
 
-```{r}
+```{r per-tcr-tables}
 for (current_tcr in tcr_map$tcr_num) {
 
   current_label <- tcr_map %>%
@@ -319,14 +353,20 @@ for (current_tcr in tcr_map$tcr_num) {
   )
 
   if (nrow(current_table) == 0) {
-    cat("No contacts with chain E residue 7 HSD were found.\n\n")
+    cat(
+      "No contacts with chain ", target_chain,
+      " residue ", target_resid,
+      " ", toupper(target_resname),
+      " were found.\n\n",
+      sep = ""
+    )
   } else {
     print(
       knitr::kable(
         current_table,
         digits = 1,
         caption = paste(
-          "Residues contacting E7 HSD in",
+          "Residues contacting", target_label, "in",
           current_label
         )
       )
@@ -335,8 +375,8 @@ for (current_tcr in tcr_map$tcr_num) {
 }
 ```
 
-```{r}
-E7_HSD_contact_counts <- target_contacts_unique %>%
+```{r contact-counts}
+target_contact_counts <- target_contacts_unique %>%
   dplyr::count(
     tcr_num,
     tcr,
@@ -368,27 +408,27 @@ E7_HSD_contact_counts <- target_contacts_unique %>%
   )
 
 knitr::kable(
-  E7_HSD_contact_counts,
-  caption = "Number of residues contacting peptide residue E7 HSD"
+  target_contact_counts,
+  caption = paste("Number of residues contacting peptide residue", target_label)
 )
 ```
 
-```{r}
+```{r save-results}
 # Save the full combined table
 readr::write_csv(
-  combined_E7_HSD_table,
+  combined_target_table,
   file.path(
     output_dir,
-    "all_TCR_E7_HSD_contacts.csv"
+    paste0("all_TCR_", target_tag, "_contacts.csv")
   )
 )
 
 # Save the contact-count summary
 readr::write_csv(
-  E7_HSD_contact_counts,
+  target_contact_counts,
   file.path(
     output_dir,
-    "E7_HSD_contact_counts_by_TCR.csv"
+    paste0(target_tag, "_contact_counts_by_TCR.csv")
   )
 )
 
@@ -410,7 +450,7 @@ for (current_tcr in tcr_map$tcr_num) {
     paste0(
       "TCR_",
       current_tcr,
-      "_E7_HSD_contacts.csv"
+      "_", target_tag, "_contacts.csv"
     )
   )
 
@@ -421,14 +461,11 @@ for (current_tcr in tcr_map$tcr_num) {
 }
 
 cat(
-  "Saved all E7 HSD contact tables to:\n",
+  "Saved all ", target_label, " contact tables to:\n",
   normalizePath(output_dir),
-  "\n\n"
+  "\n\n",
+  sep = ""
 )
 
 list.files(output_dir)
 ```
-
-
-
-

@@ -139,6 +139,11 @@ files. See the notebook's own header for the configuration block.
 `contact_map_plotting.Rmd` draws per-residue contact maps and histograms from the same `.dat`
 files, using the shared `Contact_Time_Labeled.R` helpers.
 
+`TCR-E-7-residue.Rmd` lists every residue in contact with one chosen peptide residue, per TCR,
+with per-TCR tables and a contact-count summary. Set `target_chain`, `target_resid`,
+`target_resname`, `data_dir` and `contact_file_pattern`; the output directory, captions and CSV
+filenames are derived from them.
+
 `CDR-pep_dis/CDR-peptide_distance.Rmd` plots the centre-of-geometry distances produced by
 `CDR-pep_dis/run_cdr-p_dis.tcl`.
 
