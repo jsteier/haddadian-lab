@@ -49,7 +49,9 @@ output_dir <- "/full/path/to/TCR_Project/namd_300ns_contact_table/TCR_heavy_cont
 cutoffs    <- c(40, 50, 60, 70, 75, 80)
 
 # Helper scripts providing load_data_time() and shape_data_time().
-helper_dir <- "/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/"
+# These ship alongside this notebook, so "." resolves when the working directory
+# is TCR_contact_analysis/. Point elsewhere to use a different copy.
+helper_dir <- "."
 
 # Optional CDR range table. Set to NA to skip.
 cdr_ranges_csv <- file.path(helper_dir, "CDR_ranges.csv")
