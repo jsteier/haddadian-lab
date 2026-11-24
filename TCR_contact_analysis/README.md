@@ -136,6 +136,9 @@ counting how many residue pairs exceed a set of contact-time cutoffs, broken dow
 Set `side` to `"TCR"` or `"pMHC"` and point it at the directory holding the `*_contact_AB.dat`
 files. See the notebook's own header for the configuration block.
 
+`contact_map_plotting.Rmd` draws per-residue contact maps and histograms from the same `.dat`
+files, using the shared `Contact_Time_Labeled.R` helpers.
+
 `CDR-pep_dis/CDR-peptide_distance.Rmd` plots the centre-of-geometry distances produced by
 `CDR-pep_dis/run_cdr-p_dis.tcl`.
 
