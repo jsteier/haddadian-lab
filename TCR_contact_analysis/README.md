@@ -153,8 +153,7 @@ Both resolve when the working directory is `TCR_contact_analysis/`.
 > `Rmd_scripts/` holds a second, byte-identical copy of both files, because
 > `contact_tables.Rmd` and `plot_many_trials_tutorial.Rmd` source them relative to their own
 > directory. Keep the two copies in step if either library changes.
->
-> `Rmd_scripts/Gen_Tally.Rmd` sources `Tally_Helper.R`, which is not in the repository.
+
 
 ---
 
