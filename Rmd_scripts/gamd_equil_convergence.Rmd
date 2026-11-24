@@ -10,7 +10,7 @@ library(ggplot2)
 # USER SETTINGS
 
 
-STATS_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trial4/stats/"
+STATS_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trial4/stats/"
 
 # TCRs to analyze
  TCRS <- sprintf("%02d", 6:16)

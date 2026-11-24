@@ -1,0 +1,228 @@
+```{r setup}
+# Contact table script for new trial 1 TCRs:
+# AND, 5C-C7, M4-3, M2-3
+
+source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
+source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
+
+library(grid)
+library(gridExtra)
+library(dplyr)
+library(stringr)
+```
+
+```{r}
+# New TCR names
+suffixes <- c("AND", "5C-C7", "M4-3", "M2-3")
+
+# All are trial 1
+trials <- c(1)
+
+# Number of frames per trial
+frames <- 4000
+ruler_time <- frames * length(trials) * 0.2
+
+# Input directory containing files like:
+# AND_1_contact_AB.dat
+# 5C-C7_1_contact_AB.dat
+# M4-3_1_contact_AB.dat
+# M2-3_1_contact_AB.dat
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/MCC_TCRs/heavy_contact/pMHC_heavy_contact/"
+
+# Output directory
+output_dir <- "/Users/julianasteier/Desktop/TCR_Project/MCC_TCRs/MCC-TCR_pMHC_heavy_contact_table/"
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# Optional CDR range file, kept from original script
+CDR_ranges <- read.csv(
+  "/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv",
+  header = TRUE
+)
+```
+
+```{r}
+# Load contact occupancy files
+# This expects files to be named:
+# AND_1_contact_AB.dat, 5C-C7_1_contact_AB.dat, etc.
+
+for (t in trials) {
+s_name <- paste0("suffixes_", t)
+ assign(s_name, paste0(suffixes, "_", t), envir = .GlobalEnv)
+  
+  s <- mget(s_name, envir = .GlobalEnv)[[1]]
+  
+  setwd(input_dir)
+  load_data_time("contact_AB.dat", "time", s)
+}
+```
+
+```{r}
+# Average contact time across trials.
+# Since this is only trial 1, this mostly reformats and filters the data.
+
+sapply(suffixes, function(s) {
+  
+  times <- lapply(trials, function(t) {
+    mget(paste0("time", s, "_", t), envir = .GlobalEnv)[[1]]
+  })
+  
+  times_gen <- lapply(times, function(t) {
+    t <- t[t$V11 >= 10, ]
+    return(t[, 1:9])
+  })
+  
+  test <- Reduce(function(x, y) {
+    dplyr::inner_join(x, y, by = paste0("V", 1:9))
+  }, times_gen)
+  
+  df <- dplyr::bind_rows(times)
+  
+  df <- dplyr::semi_join(df, test, by = paste0("V", 1:9)) %>%
+    dplyr::group_by(dplyr::across(paste0("V", 1:9))) %>%
+    dplyr::summarize(
+      V11 = round(sum(V11) / length(trials), 1),
+      .groups = "drop"
+    )
+  
+  assign(
+    paste0("time", s),
+    dplyr::filter(df, V11 >= 20),
+    envir = .GlobalEnv
+  )
+})
+```
+```{r}
+# Shape contact data.
+# This uses your original chain set: A, B, E.
+# Keep this the same unless the new files use different chain IDs.
+
+shape_data_time("time", c("E"))
+
+for (s in suffixes) {
+  df <- mget(paste0("shaped_time", s), envir = .GlobalEnv)[[1]]
+  
+  df <- df %>%
+    dplyr::mutate(
+      tcr_chain = substr(stringr::str_split(iRes, "_", simplify = TRUE)[, 2], 1, 1),
+      peptide_chain = substr(stringr::str_split(jRes, "_", simplify = TRUE)[, 2], 1, 1)
+    )
+  
+  assign(paste0("shaped_time", s), df, envir = .GlobalEnv)
+}
+```
+
+
+```{r}
+# Average contact time across trials.
+# Since this is only trial 1, this mostly reformats and filters the data.
+
+sapply(suffixes, function(s) {
+  
+  times <- lapply(trials, function(t) {
+    mget(paste0("time", s, "_", t), envir = .GlobalEnv)[[1]]
+  })
+  
+  times_gen <- lapply(times, function(t) {
+    t <- t[t$V11 >= 10, ]
+    return(t[, 1:9])
+  })
+  
+  test <- Reduce(function(x, y) {
+    dplyr::inner_join(x, y, by = paste0("V", 1:9))
+  }, times_gen)
+  
+  df <- dplyr::bind_rows(times)
+  
+  df <- dplyr::semi_join(df, test, by = paste0("V", 1:9)) %>%
+    dplyr::group_by(dplyr::across(paste0("V", 1:9))) %>%
+    dplyr::summarize(
+      V11 = round(sum(V11) / length(trials), 1),
+      .groups = "drop"
+    )
+  
+  assign(
+    paste0("time", s),
+    dplyr::filter(df, V11 >= 20),
+    envir = .GlobalEnv
+  )
+})
+```
+
+```{r}
+time_table <- function(cutoff) {
+  
+  tb <- data.frame(
+    tcr = character(),
+    A_E = integer(),
+    B_E = integer(),
+ #   C_A = integer(),
+ #   D_A = integer(),
+ #   C_B = integer(),
+ #   D_B = integer(),
+    total = integer(),
+    stringsAsFactors = FALSE
+  )
+  
+  for (s in suffixes) {
+    
+    df <- mget(paste0("shaped_time", s), envir = .GlobalEnv)[[1]]
+    
+    counts <- c()
+    
+    for (x in c("A_E", "B_E")) {
+      
+      tcr_chain <- substr(x, 1, 1)
+      peptide_chain <- substr(x, 3, 3)
+      
+      counts[x] <- nrow(
+        df[
+          df$tcr_chain == tcr_chain &
+            df$peptide_chain == peptide_chain &
+            df$ContactTime >= cutoff,
+        ]
+      )
+    }
+    
+    tb <- rbind(
+      tb,
+      data.frame(
+        tcr = s,
+        A_E = counts["A_E"],
+        B_E = counts["B_E"],
+#        C_A = counts["C_A"],
+#        D_A = counts["D_A"],
+#        C_B = counts["C_B"],
+#        D_B = counts["D_B"],
+        total = sum(counts),
+        stringsAsFactors = FALSE
+      )
+    )
+  }
+  
+  return(tb)
+}
+```
+
+
+```{r}
+# Write contact tables for different contact-time cutoffs
+
+for (cutoff in c(40, 50, 60, 70, 80)) {
+  
+  output_file <- paste0(
+    output_dir,
+    paste(trials, collapse = "-"),
+    "_trial_new_TCR_contact_time_above_",
+    cutoff,
+    ".csv"
+  )
+  
+  write.csv(
+    time_table(cutoff),
+    output_file,
+    row.names = FALSE
+  )
+}
+```
+
+

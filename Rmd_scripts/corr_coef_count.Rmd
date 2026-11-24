@@ -18,7 +18,7 @@ library(tidyverse)
 # 07_1_allconnect.csv
 # ...
 # 16_1_allconnect.csv
-data_dir <- "/full/path/to/TCR_Project/new_disulf/trial1/DI_correlation/correlation_80pct/"
+data_dir <- "/Users/julianasteier/Desktop/TCR_Project/new_disulf/trial1/DI_correlation/correlation_80pct/"
 
 # Output folder
 output_dir <- file.path(data_dir, "correlation_80pct_contact_tables")

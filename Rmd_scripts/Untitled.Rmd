@@ -21,7 +21,7 @@ library(tidyverse)
 #   16_CDR_RMSF.csv
 #
 # The notebook works even when only a subset of the TCR files is present.
-input_dir <- "/full/path/to/TCR_Project/namd_400ns_data/RMSF/CDR_RMSF_results"
+input_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/stable_region/Interface_RMSF_results/"
 
 # Output folder for all plots and cleaned tables.
 output_dir <- file.path(
@@ -98,17 +98,17 @@ tcr_map <- tibble(
 )
 
 tcr_colors <- c(
-  "6**"  = "#E41A1C",
-  "7"    = "#377EB8",
-  "8"    = "#4DAF4A",
-  "9**"  = "#984EA3",
-  "10"   = "#FF7F00",
-  "11*"  = "#A65628",
+  "6**"  = "#F781BF",
+  "7"    = "#00BFC4",
+  "8"    = "#00BFC4",
+  "9**"  = "#F781BF",
+  "10"   = "#00BFC4",
+  "11*"  = "#999999",
   "12**" = "#F781BF",
-  "13**" = "#999999",
-  "14*"  = "#00BFC4",
-  "15*"  = "#B3DE69",
-  "16*"  = "#000000"
+  "13**" = "#F781BF",
+  "14*"  = "#999999",
+  "15*"  = "#999999",
+  "16*"  = "#999999"
 )
 
 # Edit only the values on the right to change displayed legend text.
