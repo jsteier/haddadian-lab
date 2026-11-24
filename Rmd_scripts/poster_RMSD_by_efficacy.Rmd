@@ -13,8 +13,8 @@ library(tidyverse)
 # USER SETTINGS
 # ============================================================
 
-rmsd_dir <- "/Users/julianasteier/Desktop/TCR_Project/restraint/combined/RMSD/wide_interface/trial1/"
-  
+rmsd_dir <- "/full/path/to/TCR_Project/restraint/combined/RMSD/wide_interface/trial1/"
+
 output_dir <- file.path(
   rmsd_dir,
   "poster_RMSD_by_efficacy"
@@ -26,8 +26,16 @@ dir.create(
   showWarnings = FALSE
 )
 
-# Expected filenames:
-# 6_1_rmsd_check.dat ... 16_1_rmsd_check.dat
+# Which TCR set to plot.
+#   "numbered" -> the 11-clonotype panel, 6 through 16
+#   "mcc"      -> the four MCC TCRs: 5C-C7, AND, M2-3, M4-3
+DATASET <- "numbered"
+
+# Expected filenames, built as <tcr_id><FILE_SUFFIX>:
+#   numbered: 6_1_interface_rmsd.dat ... 16_1_interface_rmsd.dat
+#   mcc:      5C-C7_1_interface_rmsd.dat, AND_1_interface_rmsd.dat, ...
+# The earlier MCC-only notebook matched "*4_interface_rmsd.dat", so set this to
+# "_4_interface_rmsd.dat" if that is the MCC trial you are plotting.
 FILE_SUFFIX <- "_1_interface_rmsd.dat"
 
 # ============================================================
@@ -64,53 +72,91 @@ Y_AXIS_PADDING_FRACTION <- 0.05
 # Metadata and colors
 
 ```{r metadata}
-tcr_map <- tibble(
-  tcr_num = as.character(6:16),
-  #tcr_num = as.character(6,7,11),
-  label = c(
-    "6**", "7", "8", "9**", "10", "11*",
-    "12**", "13**", "14*", "15*", "16*"
-  ),
-  efficacy = c(
-    "Effective", "Ineffective", "Ineffective", "Effective",
-    "Ineffective", "Mixed", "Effective", "Effective",
-    "Mixed", "Mixed", "Mixed"
+# Per-dataset metadata. Efficacy follows the project's asterisk convention:
+# ** = Effective, * = Mixed/intermediate, no asterisk = Ineffective.
+# The MCC set has no ineffective member, so that group plot is skipped.
+
+if (DATASET == "numbered") {
+
+  tcr_map <- tibble(
+    tcr_num = as.character(6:16),
+    label = c(
+      "6**", "7", "8", "9**", "10", "11*",
+      "12**", "13**", "14*", "15*", "16*"
+    ),
+    efficacy = c(
+      "Effective", "Ineffective", "Ineffective", "Effective",
+      "Ineffective", "Mixed", "Effective", "Effective",
+      "Mixed", "Mixed", "Mixed"
+    )
   )
+
+  tcr_colors <- c(
+    "6**"  = "#E41A1C",
+    "7"    = "#377EB8",
+    "8"    = "#4DAF4A",
+    "9**"  = "#984EA3",
+    "10"   = "#FF7F00",
+    "11*"  = "#A65628",
+    "12**" = "#F781BF",
+    "13**" = "#999999",
+    "14*"  = "#00BFC4",
+    "15*"  = "#B3DE69",
+    "16*"  = "#000000"
+  )
+
+} else if (DATASET == "mcc") {
+
+  tcr_map <- tibble(
+    tcr_num = c("5C-C7", "AND", "M2-3", "M4-3"),
+    label   = c("5C-C7*", "AND*", "M2-3**", "M4-3**"),
+    efficacy = c("Mixed", "Mixed", "Effective", "Effective")
+  )
+
+  # Carried over from the earlier MCC-only notebook.
+  tcr_colors <- c(
+    "5C-C7*" = "#377EB8",
+    "AND*"   = "#4DAF4A",
+    "M2-3**" = "#E41A1C",
+    "M4-3**" = "#984EA3"
+  )
+
+} else {
+  stop("DATASET must be \"numbered\" or \"mcc\".")
+}
+
+# Displayed legend labels. Defaults to the label itself; edit a value on the
+# right to relabel one TCR in the figures without touching tcr_map.
+tcr_legend_labels <- setNames(
+  tcr_map$label,
+  tcr_map$label
 )
 
-tcr_colors <- c(
-  "6**"  = "#E41A1C",
-  "7"    = "#377EB8",
-  "8"    = "#4DAF4A",
-  "9**"  = "#984EA3",
-  "10"   = "#FF7F00",
-  "11*"  = "#A65628",
-  "12**" = "#F781BF",
-  "13**" = "#999999",
-  "14*"  = "#00BFC4",
-  "15*"  = "#B3DE69",
-  "16*"  = "#000000"
-)
-
-# Edit only the values on the right to change displayed legend labels.
-tcr_legend_labels <- c(
-  "6**"  = "6**",
-  "7"    = "7",
-  "8"    = "8",
-  "9**"  = "9**",
-  "10"   = "10",
-  "11*"  = "11*",
-  "12**" = "12**",
-  "13**" = "13**",
-  "14*"  = "14*",
-  "15*"  = "15*",
-  "16*"  = "16*"
+stopifnot(
+  all(tcr_map$label %in% names(tcr_colors)),
+  !any(duplicated(tcr_map$tcr_num))
 )
 
 efficacy_levels <- c(
   "Effective",
   "Mixed",
   "Ineffective"
+)
+
+# Colors for the efficacy-grouped plot. Ordered effective -> intermediate ->
+# ineffective, with the intermediate group neutral between the two poles.
+efficacy_colors <- c(
+  "Effective"   = "#0072B2",
+  "Mixed"       = "#999999",
+  "Ineffective" = "#D55E00"
+)
+
+# Legend label for the intermediate group. The data uses "Mixed"; change the
+# value here to relabel it in the figure without touching tcr_map.
+efficacy_legend_labels <- c(
+  "Effective"   = "Effective",
+  "Mixed"       = "Intermediate",
+  "Ineffective" = "Ineffective"
 )
 ```
 
@@ -261,6 +307,7 @@ trajectory_summary <- all_rmsd %>%
     final_time_ns = max(time_ns, na.rm = TRUE),
     minimum_rmsd = min(rmsd, na.rm = TRUE),
     maximum_rmsd = max(rmsd, na.rm = TRUE),
+    mean_rmsd = mean(rmsd, na.rm = TRUE),
     .groups = "drop"
   )
 
@@ -398,7 +445,185 @@ poster_rmsd_theme <- function() {
 }
 ```
 
-# Generate three efficacy plots
+# Plots 1 and 2 — all TCRs on one axis
+
+```{r plot-all-tcrs, fig.width=15, fig.height=8.5}
+# Plot 1: every TCR in its own color, using the same tcr_colors assignment as
+# the per-efficacy plots below, so a given TCR is the same color in all five
+# figures.
+
+all_tcr_breaks <- tcr_map$label[
+  tcr_map$label %in% as.character(unique(all_rmsd$label))
+]
+
+p_all_tcrs <- ggplot(
+  all_rmsd,
+  aes(
+    x = time_ns,
+    y = rmsd,
+    color = label,
+    group = label
+  )
+) +
+  geom_line(
+    linewidth = TRAJECTORY_LINEWIDTH,
+    alpha = TRAJECTORY_ALPHA
+  ) +
+
+  scale_color_manual(
+    name = "TCR",
+    values = tcr_colors,
+    breaks = all_tcr_breaks,
+    labels = unname(
+      tcr_legend_labels[all_tcr_breaks]
+    ),
+    drop = TRUE
+  ) +
+
+  scale_x_continuous(
+    limits = c(0, shared_x_max),
+    breaks = scales::pretty_breaks(n = 6),
+    expand = expansion(mult = c(0, 0.01))
+  ) +
+
+  scale_y_continuous(
+    limits = c(0, shared_y_max),
+    breaks = scales::pretty_breaks(n = 6),
+    expand = expansion(mult = c(0, 0))
+  ) +
+
+  labs(
+    title = "RMSD for all TCRs",
+    x = "Time (ns)",
+    y = expression(RMSD~(ring(A)))
+  ) +
+
+  poster_rmsd_theme() +
+
+  guides(
+    color = guide_legend(
+      override.aes = list(
+        linewidth = 1.8,
+        alpha = 1
+      )
+    )
+  )
+
+print(p_all_tcrs)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "poster_RMSD_all_TCRs.png"
+  ),
+  plot = p_all_tcrs,
+  width = FIGURE_WIDTH_IN,
+  height = FIGURE_HEIGHT_IN,
+  dpi = FIGURE_DPI,
+  bg = "white"
+)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "poster_RMSD_all_TCRs.pdf"
+  ),
+  plot = p_all_tcrs,
+  width = FIGURE_WIDTH_IN,
+  height = FIGURE_HEIGHT_IN,
+  bg = "white"
+)
+```
+
+```{r plot-all-tcrs-by-efficacy, fig.width=15, fig.height=8.5}
+# Plot 2: every TCR again, now colored by efficacy group. One line per TCR is
+# still drawn (group = label), so the number of traces matches plot 1; only the
+# color encoding changes.
+
+efficacy_breaks <- efficacy_levels[
+  efficacy_levels %in% as.character(unique(all_rmsd$efficacy))
+]
+
+p_all_efficacy <- ggplot(
+  all_rmsd,
+  aes(
+    x = time_ns,
+    y = rmsd,
+    color = efficacy,
+    group = label
+  )
+) +
+  geom_line(
+    linewidth = TRAJECTORY_LINEWIDTH,
+    alpha = TRAJECTORY_ALPHA
+  ) +
+
+  scale_color_manual(
+    name = "TCR efficacy",
+    values = efficacy_colors,
+    breaks = efficacy_breaks,
+    labels = unname(
+      efficacy_legend_labels[efficacy_breaks]
+    ),
+    drop = TRUE
+  ) +
+
+  scale_x_continuous(
+    limits = c(0, shared_x_max),
+    breaks = scales::pretty_breaks(n = 6),
+    expand = expansion(mult = c(0, 0.01))
+  ) +
+
+  scale_y_continuous(
+    limits = c(0, shared_y_max),
+    breaks = scales::pretty_breaks(n = 6),
+    expand = expansion(mult = c(0, 0))
+  ) +
+
+  labs(
+    title = "RMSD for all TCRs by efficacy",
+    x = "Time (ns)",
+    y = expression(RMSD~(ring(A)))
+  ) +
+
+  poster_rmsd_theme() +
+
+  guides(
+    color = guide_legend(
+      override.aes = list(
+        linewidth = 1.8,
+        alpha = 1
+      )
+    )
+  )
+
+print(p_all_efficacy)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "poster_RMSD_all_TCRs_by_efficacy.png"
+  ),
+  plot = p_all_efficacy,
+  width = FIGURE_WIDTH_IN,
+  height = FIGURE_HEIGHT_IN,
+  dpi = FIGURE_DPI,
+  bg = "white"
+)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "poster_RMSD_all_TCRs_by_efficacy.pdf"
+  ),
+  plot = p_all_efficacy,
+  width = FIGURE_WIDTH_IN,
+  height = FIGURE_HEIGHT_IN,
+  bg = "white"
+)
+```
+
+# Plots 3 to 5 — one plot per efficacy group
 
 ```{r plot-by-efficacy, fig.width=15, fig.height=8.5}
 plot_list <- list()
@@ -492,7 +717,7 @@ for (current_efficacy in efficacy_levels) {
     filename = file.path(
       output_dir,
       paste0(
-        "poster_RMSD_E_",
+        "poster_RMSD_",
         safe_name,
         "_TCRs.png"
       )
