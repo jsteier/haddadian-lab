@@ -150,8 +150,6 @@ source("./Contact_Time_Labeled.R")
 `contact_table.Rmd` takes the directory from its `helper_dir` setting, which defaults to `.`.
 Both resolve when the working directory is `TCR_contact_analysis/`.
 
-> `Rmd_scripts/` still holds a second, byte-identical copy of both files. Nothing sources them from
-> there any more, so those copies can be deleted whenever convenient.
 
 
 ---
