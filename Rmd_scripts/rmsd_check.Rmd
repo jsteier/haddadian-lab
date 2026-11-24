@@ -1,0 +1,743 @@
+```{r}
+library(tidyverse)
+
+# ============================================================
+# USER PATHS
+# ============================================================
+
+original_dir <- "/Users/julianasteier/Desktop/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/RMSD/RMSD_total/"
+check_dir <- "/Users/julianasteier/Desktop/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial2/RMSD/RMSD_total/"
+
+output_dir <- "/Users/julianasteier/Desktop/TCR_Project/fc_di_pinned_test/fc_test_contact_tables/RMSD_total/"
+
+individual_output_dir <- file.path(
+  output_dir,
+  "individual_TCR_comparisons"
+)
+
+efficacy_output_dir <- file.path(
+  output_dir,
+  "check_RMSD_by_efficacy"
+)
+
+dir.create(
+  individual_output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+dir.create(
+  efficacy_output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+```
+
+```{r}
+tcr_map <- tibble(
+  tcr_num = as.character(6, 7, 11),
+
+#   label = c(
+#     "6**",
+#     "7",
+#     "8",
+#     "9**",
+#     "10",
+#     "11*",
+#     "12**",
+#     "13**",
+#     "14*",
+#     "15*",
+#     "16*"
+#   ),
+# 
+#   efficacy = c(
+#     "Effective",
+#     "Ineffective",
+#     "Ineffective",
+#     "Effective",
+#     "Ineffective",
+#     "Mixed",
+#     "Effective",
+#     "Effective",
+#     "Mixed",
+#     "Mixed",
+#     "Mixed"
+#   )
+# )
+# 
+# 
+# tcr_colors <- c(
+#   "6**"  = "#E41A1C",  # red
+#   "7"    = "#377EB8",  # blue
+#   "8"    = "#4DAF4A",  # green
+#   "9**"  = "#984EA3",  # purple
+#   "10"   = "#FF7F00",  # orange
+#   "11*"  = "#A65628",  # brown
+#   "12**" = "#F781BF",  # pink
+#   "13**" = "#999999",  # gray
+#   "14*"  = "#00BFC4",  # cyan
+#   "15*"  = "#B3DE69",  # lime
+#   "16*"  = "#000000"   # black
+# )
+
+
+label = c(
+    "6**",
+    "7",
+    "11*"
+  ),
+
+  efficacy = c(
+    "Effective",
+    "Ineffective",
+    "Mixed"
+  )
+)
+
+
+tcr_colors <- c(
+  "6**"  = "#E41A1C",  # red
+  "7"    = "#377EB8",  # blue
+  "11*"  = "#A65628"  # brown
+)
+
+tcr_map
+```
+
+```{r}
+# ============================================================
+# INDIVIDUAL COMPARISON LEGEND SETTINGS
+# ============================================================
+
+comparison_legend_title <- "Dataset"
+
+comparison_legend_labels <- c(
+  "Original" = "0.5 FC Trial 1",
+  "Check"    = "0.5 FC Trial 2"
+)
+
+comparison_colors <- c(
+  "Original" = "#377EB8",
+  "Check"    = "#E41A1C"
+)
+
+comparison_linetypes <- c(
+  "Original" = "solid",
+  "Check"    = "solid"
+)
+```
+
+
+```{r}
+rmsd_plot_theme <- function() {
+  theme_minimal(base_size = 17) +
+    theme(
+      plot.title = element_text(
+        size = 22,
+        face = "bold",
+        hjust = 0,
+        color = "black",
+        margin = margin(b = 12)
+      ),
+
+      plot.subtitle = element_text(
+        size = 15,
+        face = "plain",
+        color = "#555555",
+        margin = margin(b = 10)
+      ),
+
+      axis.title.x = element_text(
+        size = 20,
+        face = "plain",
+        color = "black",
+        margin = margin(t = 8)
+      ),
+
+      axis.title.y = element_text(
+        size = 20,
+        face = "plain",
+        color = "black",
+        margin = margin(r = 8)
+      ),
+
+      axis.text = element_text(
+        size = 14,
+        face = "plain",
+        color = "#4D4D4D"
+      ),
+
+      legend.title = element_text(
+        size = 18,
+        face = "plain",
+        color = "black"
+      ),
+
+      legend.text = element_text(
+        size = 14,
+        face = "plain",
+        color = "black"
+      ),
+
+      legend.position = "right",
+
+      legend.key.height = grid::unit(
+        0.9,
+        "lines"
+      ),
+
+      legend.key.width = grid::unit(
+        1.5,
+        "lines"
+      ),
+
+      panel.grid.major = element_line(
+        color = "#E5E5E5",
+        linewidth = 0.8
+      ),
+
+      panel.grid.minor = element_line(
+        color = "#F2F2F2",
+        linewidth = 0.5
+      ),
+
+      panel.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.background = element_rect(
+        fill = "white",
+        color = NA
+      ),
+
+      plot.margin = margin(
+        t = 15,
+        r = 20,
+        b = 15,
+        l = 15
+      )
+    )
+}
+```
+
+
+```{r}
+original_files <- list.files(
+  path = original_dir,
+  pattern = "^(6|7|11)_1_rmsd\\.dat$",
+  full.names = TRUE
+)
+
+check_files <- list.files(
+  path = check_dir,
+  pattern = "^(6|7|11|16)_2_rmsd\\.dat$",
+  full.names = TRUE
+)
+
+cat("Original files found:", length(original_files), "\n")
+cat("Check files found:", length(check_files), "\n")
+
+basename(original_files)
+basename(check_files)
+```
+
+```{r}
+extract_tcr_num <- function(file_path) {
+
+  tcr_number <- stringr::str_extract(
+    basename(file_path),
+    "^[0-9]+"
+  )
+
+  if (is.na(tcr_number)) {
+    stop(
+      "Could not extract the TCR number from: ",
+      file_path
+    )
+  }
+
+  as.character(as.integer(tcr_number))
+}
+
+
+read_rmsd_file <- function(
+  file_path,
+  dataset_name
+) {
+
+  raw_data <- read.table(
+    file = file_path,
+    header = FALSE,
+    comment.char = "#",
+    fill = TRUE,
+    stringsAsFactors = FALSE
+  )
+
+  if (nrow(raw_data) == 0) {
+    stop(
+      "No data rows were found in ",
+      basename(file_path)
+    )
+  }
+
+  numeric_data <- raw_data %>%
+    dplyr::mutate(
+      dplyr::across(
+        dplyr::everything(),
+        ~ suppressWarnings(as.numeric(.x))
+      )
+    ) %>%
+    dplyr::select(
+      dplyr::where(
+        ~ any(!is.na(.x))
+      )
+    )
+
+ if (ncol(numeric_data) == 0) {
+  stop(
+    "No numeric columns were found in ",
+    basename(file_path)
+  )
+}
+
+# Treat the final numeric column as RMSD.
+rmsd_values <- numeric_data[[ncol(numeric_data)]]
+
+output <- tibble(
+  rmsd = rmsd_values
+) %>%
+  dplyr::filter(
+    !is.na(rmsd)
+  ) %>%
+  dplyr::mutate(
+    frame = dplyr::row_number(),
+    tcr_num = extract_tcr_num(file_path),
+    dataset = dataset_name,
+    source_file = basename(file_path),
+    .before = rmsd
+  )
+
+  message(
+    basename(file_path),
+    ": ",
+    nrow(output),
+    " frames"
+  )
+
+  output
+}
+```
+
+```{r}
+original_rmsd <- purrr::map_dfr(
+  original_files,
+  read_rmsd_file,
+  dataset_name = "Original"
+)
+
+check_rmsd <- purrr::map_dfr(
+  check_files,
+  read_rmsd_file,
+  dataset_name = "Check"
+)
+
+all_rmsd <- dplyr::bind_rows(
+  original_rmsd,
+  check_rmsd
+) %>%
+  dplyr::left_join(
+    tcr_map,
+    by = "tcr_num"
+  ) %>%
+  dplyr::mutate(
+    dataset = factor(
+      dataset,
+      levels = c(
+        "Original",
+        "Check"
+      )
+    ),
+
+    label = factor(
+      label,
+      levels = tcr_map$label
+    ),
+
+    efficacy = factor(
+      efficacy,
+      levels = c(
+        "Effective",
+        "Mixed",
+        "Ineffective"
+      )
+    )
+  )
+
+check_only <- all_rmsd %>%
+  dplyr::filter(
+    dataset == "Check"
+  )
+
+dplyr::glimpse(all_rmsd)
+```
+
+```{r}
+frame_validation <- all_rmsd %>%
+  dplyr::count(
+    tcr_num,
+    label,
+    dataset,
+    name = "number_of_frames"
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = dataset,
+    values_from = number_of_frames,
+    values_fill = 0,
+    names_glue = "{dataset}_frames"
+  ) %>%
+  dplyr::mutate(
+    same_length = Original_frames == Check_frames,
+
+    status = dplyr::case_when(
+      Original_frames == 0 ~ "Original missing",
+      Check_frames == 0 ~ "Check missing",
+      same_length ~ "Same length",
+      TRUE ~ "Different lengths"
+    )
+  ) %>%
+  dplyr::arrange(
+    as.integer(tcr_num)
+  )
+
+knitr::kable(
+  frame_validation,
+  caption = "Number of RMSD frames in each file"
+)
+```
+
+```{r}
+for (current_tcr in tcr_map$tcr_num) {
+
+  map_row <- tcr_map %>%
+    dplyr::filter(tcr_num == current_tcr)
+
+  plot_data <- all_rmsd %>%
+    dplyr::filter(tcr_num == current_tcr)
+
+  if (nrow(plot_data) == 0) {
+    warning("No RMSD data found for TCR ", current_tcr)
+    next
+  }
+
+  p_comparison <- ggplot(
+    plot_data,
+    aes(
+      x = frame,
+      y = rmsd,
+      color = dataset,
+      linetype = dataset,
+      group = dataset
+    )
+  ) +
+    geom_line(
+      linewidth = 0.75,
+      alpha = 0.85
+    ) +
+    scale_color_manual(
+      name = comparison_legend_title,
+      values = comparison_colors,
+      breaks = c("Original", "Check"),
+      labels = comparison_legend_labels[c("Original", "Check")],
+      drop = TRUE
+    ) +
+    scale_linetype_manual(
+      name = comparison_legend_title,
+      values = comparison_linetypes,
+      breaks = c("Original", "Check"),
+      labels = comparison_legend_labels[c("Original", "Check")],
+      drop = TRUE
+    ) +
+    scale_x_continuous(
+      breaks = scales::pretty_breaks(n = 5),
+      expand = expansion(mult = c(0.01, 0.02))
+    ) +
+    scale_y_continuous(
+      breaks = scales::pretty_breaks(n = 5),
+      expand = expansion(mult = c(0.02, 0.06))
+    ) +
+    labs(
+      title = paste0(
+        "RMSD Comparison for TCR ",
+        as.character(map_row$label)
+      ),
+      subtitle = paste0(
+        "Efficacy: ",
+        as.character(map_row$efficacy)
+      ),
+      x = "Frame",
+      y = "RMSD"
+    ) +
+    rmsd_plot_theme()
+
+  print(p_comparison)
+
+  ggsave(
+    filename = file.path(
+      individual_output_dir,
+      paste0(
+        "TCR_",
+        current_tcr,
+        "_original_vs_check_RMSD.png"
+      )
+    ),
+    plot = p_comparison,
+    width = 11,
+    height = 6.5,
+    dpi = 300,
+    bg = "white"
+  )
+
+  ggsave(
+    filename = file.path(
+      individual_output_dir,
+      paste0(
+        "TCR_",
+        current_tcr,
+        "_original_vs_check_RMSD.pdf"
+      )
+    ),
+    plot = p_comparison,
+    width = 11,
+    height = 6.5,
+    bg = "white"
+  )
+}
+```
+
+```{r}
+p_all_check <- ggplot(
+  check_only,
+  aes(
+    x = frame,
+    y = rmsd,
+    color = label,
+    group = label
+  )
+) +
+  geom_line(
+    linewidth = 0.7,
+    alpha = 0.82
+  ) +
+  scale_color_manual(
+    values = tcr_colors,
+    drop = FALSE
+  ) +
+  scale_x_continuous(
+    breaks = scales::pretty_breaks(n = 5),
+    expand = expansion(
+      mult = c(0.01, 0.02)
+    )
+  ) +
+  scale_y_continuous(
+    breaks = scales::pretty_breaks(n = 5),
+    expand = expansion(
+      mult = c(0.02, 0.06)
+    )
+  ) +
+  labs(
+    title = "RMSD Across TCR All Frames",
+    x = "Frame",
+    y = "RMSD",
+    color = "TCR"
+  ) +
+  rmsd_plot_theme()
+
+print(p_all_check)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "all_check_RMSD.png"
+  ),
+  plot = p_all_check,
+  width = 12,
+  height = 7.5,
+  dpi = 300,
+  bg = "white"
+)
+
+ggsave(
+  filename = file.path(
+    output_dir,
+    "all_check_RMSD.pdf"
+  ),
+  plot = p_all_check,
+  width = 12,
+  height = 7.5,
+  bg = "white"
+)
+```
+
+```{r}
+efficacy_groups <- c(
+  "Effective",
+  "Mixed",
+  "Ineffective"
+)
+
+for (current_efficacy in efficacy_groups) {
+
+  plot_data <- check_only %>%
+    dplyr::filter(
+      efficacy == current_efficacy
+    )
+
+  if (nrow(plot_data) == 0) {
+    warning(
+      "No check RMSD data found for ",
+      current_efficacy,
+      " TCRs."
+    )
+    next
+  }
+
+  # Preserve your desired TCR order while showing only TCRs
+  # belonging to the current efficacy group.
+  legend_breaks <- names(tcr_legend_labels)[
+    names(tcr_legend_labels) %in%
+      as.character(unique(plot_data$label))
+  ]
+
+  p_efficacy <- ggplot(
+    plot_data,
+    aes(
+      x = frame,
+      y = rmsd,
+      color = label,
+      group = label
+    )
+  ) +
+    geom_line(
+      linewidth = 0.75,
+      alpha = 0.85
+    ) +
+
+    scale_color_manual(
+      name = tcr_legend_title,
+      values = tcr_colors,
+      breaks = legend_breaks,
+      labels = unname(
+        tcr_legend_labels[legend_breaks]
+      ),
+      drop = TRUE
+    ) +
+
+    # Automatically adapts to the longest file in this group
+    scale_x_continuous(
+      breaks = scales::pretty_breaks(n = 5),
+      expand = expansion(
+        mult = c(0.01, 0.02)
+      )
+    ) +
+
+    scale_y_continuous(
+      breaks = scales::pretty_breaks(n = 5),
+      expand = expansion(
+        mult = c(0.02, 0.06)
+      )
+    ) +
+
+    labs(
+      title = paste0(
+        "RMSD Across ",
+        current_efficacy,
+        " TCRs"
+      ),
+      x = "Frame",
+      y = "RMSD"
+    ) +
+
+    rmsd_plot_theme()
+
+  print(p_efficacy)
+
+  filename_label <- stringr::str_to_lower(
+    current_efficacy
+  )
+
+  ggsave(
+    filename = file.path(
+      efficacy_output_dir,
+      paste0(
+        "check_RMSD_",
+        filename_label,
+        "_TCRs.png"
+      )
+    ),
+    plot = p_efficacy,
+    width = 11,
+    height = 6.5,
+    dpi = 300,
+    bg = "white"
+  )
+
+  ggsave(
+    filename = file.path(
+      efficacy_output_dir,
+      paste0(
+        "check_RMSD_",
+        filename_label,
+        "_TCRs.pdf"
+      )
+    ),
+    plot = p_efficacy,
+    width = 11,
+    height = 6.5,
+    bg = "white"
+  )
+}
+```
+
+```{r}
+readr::write_csv(
+  all_rmsd,
+  file.path(
+    output_dir,
+    "combined_original_and_check_RMSD.csv"
+  )
+)
+
+readr::write_csv(
+  check_only,
+  file.path(
+    output_dir,
+    "combined_check_RMSD.csv"
+  )
+)
+
+readr::write_csv(
+  frame_validation,
+  file.path(
+    output_dir,
+    "RMSD_frame_validation.csv"
+  )
+)
+
+cat(
+  "Results saved to:\n",
+  normalizePath(output_dir),
+  "\n"
+)
+```
+
+
+
+
+
+
+
+
+
+
