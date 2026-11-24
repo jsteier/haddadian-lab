@@ -62,6 +62,7 @@ canonical ensemble during free-energy analysis.
 ├── FEL/                    # GaMD-reweighted 2D free energy landscapes
 ├── COLVARS/                # Colvars restraint definitions for biased simulations
 │   └── convergence/        # GaMD boost potential and equilibration convergence
+├── goldilocks/             # Interface-engagement (Goldilocks) analysis, numbered 01-03
 ├── dynetan/                # Dynamical network analysis (DyNetAn)
 ├── Rmd_scripts/            # R Markdown notebooks not yet filed under an analysis directory
 └── MMGBSA_setup/           # GaMD-reweighted MM/GBSA workflow for Slurm
