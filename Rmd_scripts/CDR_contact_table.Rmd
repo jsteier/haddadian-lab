@@ -42,10 +42,10 @@ folder**.
 
 # Parent directory containing files named 6_1_contact_AB.dat through 16_1_contact_AB.dat.
 # Subdirectories are searched recursively.
-INPUT_ROOT <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/stable_region/saltbr_contact/TCR_saltbr_contact/"
+INPUT_ROOT <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/saltbr_contact/TCR_saltbr_contact/"
 
 # Single folder where every threshold-specific contact table will be saved.
-OUTPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_contact_table/stable_region/CDR_saltbr_contact/"
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_contact_table/stable_region/CDR_saltbr_contact/"
 
 # Occupancy thresholds to run.
 MIN_OCCUPANCY_PERCENTS <- c(40, 50, 60, 70, 80, 90)

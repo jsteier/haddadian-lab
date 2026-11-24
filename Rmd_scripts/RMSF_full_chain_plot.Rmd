@@ -68,7 +68,7 @@ The exact TCR-specific ranges are retained in the `cdr_ranges` table below.
 # =============================================================================
 
 # Folder containing all chain-specific RMSF CSV files.
-INPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/low_fc/data/RMSF/ca_ref_RMSF_full_chain/"
+INPUT_DIR <- "/full/path/to/TCR_Project/low_fc/data/RMSF/ca_ref_RMSF_full_chain/"
 
 # Folder where all plots will be written.
 OUTPUT_DIR <- file.path(

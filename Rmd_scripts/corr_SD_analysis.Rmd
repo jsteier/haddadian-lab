@@ -58,10 +58,10 @@ Edit this section before running the notebook.
 
 # Parent directory containing all *_allconnect.csv files.
 # Subdirectories are searched recursively.
-INPUT_ROOT <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trial2/data/correlation_all/correlation_80pct/"
+INPUT_ROOT <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trial2/data/correlation_all/correlation_80pct/"
 
 # Directory for CSV tables and figures.
-OUTPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trial2/data/correlation_all/correlation_80pct/SD_table/"
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trial2/data/correlation_all/correlation_80pct/SD_table/"
 
 # File search pattern.
 FILE_PATTERN <- "_allconnect\\.csv$"

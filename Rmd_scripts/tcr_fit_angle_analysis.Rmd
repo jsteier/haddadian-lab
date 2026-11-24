@@ -21,9 +21,9 @@ knitr::opts_chunk$set(
 # 1. Configuration and plot style
 
 ```{r config}
-angle_dir <- "/Users/julianasteier/Desktop/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/fit_angle/"
+angle_dir <- "/full/path/to/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/fit_angle/"
 
-out_dir <- "/Users/julianasteier/Desktop/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/fit_angle/fit_angle_plot"
+out_dir <- "/full/path/to/TCR_Project/fc_di_pinned_test/fc_test_data/05fc_trial1/fit_angle/fit_angle_plot"
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 files <- list.files(

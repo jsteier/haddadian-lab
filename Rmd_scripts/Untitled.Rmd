@@ -21,7 +21,7 @@ library(tidyverse)
 #   16_CDR_RMSF.csv
 #
 # The notebook works even when only a subset of the TCR files is present.
-input_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/stable_region/Interface_RMSF_results/"
+input_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/Interface_RMSF_results/"
 
 # Output folder for all plots and cleaned tables.
 output_dir <- file.path(
