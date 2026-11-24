@@ -13,6 +13,11 @@ library(knitr)
 
 trial <- 1
 
+# Which TCR set to summarize.
+#   "numbered" -> the 11-clonotype panel, 6 through 16
+#   "mcc"      -> the four MCC TCRs: 5C-C7, AND, M2-3, M4-3
+DATASET <- "numbered"
+
 # Set this to the folder that contains:
 # RMSD_total, RMSD_chains, RMSD_interface
 base_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/RMSD/"
@@ -21,8 +26,14 @@ total_dir <- file.path(base_dir, "RMSD_total")
 chains_dir <- file.path(base_dir, "RMSD_chains")
 interface_dir <- file.path(base_dir, "RMSD_interface")
 
-# TCRs expected in final table
-tcr_levels <- as.character(6:16)
+# TCRs expected in the final table, in row order. These are also the
+# identifiers matched at the start of each filename.
+tcr_levels <- switch(
+  DATASET,
+  "numbered" = as.character(6:16),
+  "mcc"      = c("5C-C7", "AND", "M2-3", "M4-3"),
+  stop("DATASET must be \"numbered\" or \"mcc\".")
+)
 
 # Desired column order
 final_col_order <- c(
@@ -64,13 +75,23 @@ read_rmsd_dat <- function(file_path) {
     dplyr::filter(!is.na(RMSD))
 }
 
-# Extract leading TCR number from filename.
-# Handles 6_3_C_rmsd.dat and 06_3_C_rmsd.dat
+# Resolve a filename to one of tcr_levels.
+# Numeric identifiers accept a leading zero and must be followed by a non-digit,
+# so 6 matches 6_3_C_rmsd.dat and 06_3_C_rmsd.dat but not 16_3_C_rmsd.dat.
+# Named identifiers are matched as a prefix, e.g. 5C-C7_1_C_rmsd.dat.
 extract_tcr <- function(file_path) {
-  basename(file_path) %>%
-    stringr::str_extract("^0?[0-9]+") %>%
-    as.integer() %>%
-    as.character()
+  file_name <- basename(file_path)
+
+  for (id in tcr_levels) {
+    hit <- if (DATASET == "numbered") {
+      grepl(paste0("^0?", id, "([^0-9]|$)"), file_name)
+    } else {
+      startsWith(file_name, id)
+    }
+    if (hit) return(id)
+  }
+
+  NA_character_
 }
 
 # Extract chain letter A-E from chain RMSD filename.
@@ -159,6 +180,24 @@ all_rmsd_summary <- dplyr::bind_rows(
   total_summary,
   interface_summary
 )
+
+# Report any file whose name did not resolve to one of tcr_levels, rather than
+# letting it drop out silently at the factor conversion below.
+unmatched <- all_rmsd_summary %>%
+  dplyr::filter(is.na(TCR)) %>%
+  dplyr::distinct(source_file)
+
+if (nrow(unmatched) > 0) {
+  print(unmatched)
+  warning(
+    nrow(unmatched),
+    " file(s) did not match any identifier in tcr_levels and were skipped. ",
+    "Check DATASET and the filenames."
+  )
+}
+
+all_rmsd_summary <- all_rmsd_summary %>%
+  dplyr::filter(!is.na(TCR))
 
 rmsd_table <- all_rmsd_summary %>%
   dplyr::select(TCR, Category, Mean_RMSD) %>%

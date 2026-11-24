@@ -12,25 +12,150 @@ library(ggplot2)
 ```
 
 ```{r paths}
+# Which TCR set to plot.
+#   "numbered" -> the 11-clonotype panel, 6 through 16
+#   "mcc"      -> the four MCC TCRs: 5C-C7, AND, M2-3, M4-3
+DATASET <- "numbered"
+
 input_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/RMSD/RMSD_chains/"
 
-output_plot <- file.path(input_dir, "./graphs/chains_A_TCR_RMSD_plot.png")
+output_plot <- file.path(input_dir, "graphs", "chains_A_TCR_RMSD_plot.png")
+
+dir.create(
+  file.path(input_dir, "graphs"),
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Trailing part of the filenames to read, after the TCR identifier.
+FILE_PATTERN_TAIL <- "_A_rmsd.dat"
+
+# Drop frames beyond this index. Set to NA to keep every frame.
+MAX_FRAME <- if (DATASET == "numbered") 8000 else NA
+```
+
+```{r metadata}
+# Efficacy follows the project's asterisk convention:
+# ** = Effective, * = Mixed/intermediate, no asterisk = Ineffective.
+# The MCC set has no ineffective member, so that group plot is skipped.
+
+if (DATASET == "numbered") {
+
+  tcr_map <- tibble::tibble(
+    tcr_id = as.character(6:16),
+    TCR    = paste0("H", 6:16),
+    label  = c(
+      "6**", "7", "8", "9**", "10", "11*",
+      "12**", "13**", "14*", "15*", "16*"
+    ),
+    efficacy = c(
+      "Effective", "Ineffective", "Ineffective", "Effective",
+      "Ineffective", "Mixed", "Effective", "Effective",
+      "Mixed", "Mixed", "Mixed"
+    )
+  )
+
+  tcr_colors <- c(
+    "H6"  = "#E41A1C",
+    "H7"  = "#377EB8",
+    "H8"  = "#4DAF4A",
+    "H9"  = "#984EA3",
+    "H10" = "#FF7F00",
+    "H11" = "#A65628",
+    "H12" = "#F781BF",
+    "H13" = "#999999",
+    "H14" = "#00BFC4",
+    "H15" = "#B3DE69",
+    "H16" = "#000000"
+  )
+
+} else if (DATASET == "mcc") {
+
+  tcr_map <- tibble::tibble(
+    tcr_id = c("5C-C7", "AND", "M2-3", "M4-3"),
+    TCR    = c("5C-C7", "AND", "M2-3", "M4-3"),
+    label  = c("5C-C7*", "AND*", "M2-3**", "M4-3**"),
+    efficacy = c("Mixed", "Mixed", "Effective", "Effective")
+  )
+
+  # Carried over from the earlier MCC-only notebook.
+  tcr_colors <- c(
+    "5C-C7" = "#377EB8",
+    "AND"   = "#4DAF4A",
+    "M2-3"  = "#E41A1C",
+    "M4-3"  = "#984EA3"
+  )
+
+} else {
+  stop("DATASET must be \"numbered\" or \"mcc\".")
+}
+
+tcr_labels <- setNames(tcr_map$label, tcr_map$TCR)
+
+stopifnot(
+  all(tcr_map$TCR %in% names(tcr_colors)),
+  !any(duplicated(tcr_map$tcr_id))
+)
 ```
 
 ```{r read-rmsd-files}
+# Build the file pattern from the identifiers in tcr_map, so adding a TCR only
+# means editing tcr_map. Numeric identifiers also accept a leading zero.
+id_alternatives <- if (DATASET == "numbered") {
+  paste0("0?", tcr_map$tcr_id)
+} else {
+  tcr_map$tcr_id
+}
+
 rmsd_files <- list.files(
   path = input_dir,
-  pattern = "^(0?6|0?7|0?8|0?9|10|11|12|13|14|15|16).*_A_rmsd.dat$",
+  pattern = paste0(
+    "^(",
+    paste(id_alternatives, collapse = "|"),
+    ").*",
+    FILE_PATTERN_TAIL,
+    "$"
+  ),
   full.names = TRUE
 )
+
+if (length(rmsd_files) == 0) {
+  stop(
+    "No files matched in ", input_dir,
+    "\nExpected names starting with a TCR identifier and ending in ",
+    FILE_PATTERN_TAIL
+  )
+}
 
 rmsd_files
 ```
 
 ```{r combine-rmsd-data}
+# Resolve a filename to a TCR identifier from tcr_map. Numeric identifiers are
+# matched with an optional leading zero and must be followed by a non-digit, so
+# "6_" does not match "16_". Named identifiers are matched as a prefix.
+match_tcr_id <- function(file_name) {
+  for (id in tcr_map$tcr_id) {
+    hit <- if (DATASET == "numbered") {
+      grepl(paste0("^0?", id, "([^0-9]|$)"), file_name)
+    } else {
+      startsWith(file_name, id)
+    }
+    if (hit) return(id)
+  }
+  NA_character_
+}
+
 read_rmsd_file <- function(file_path) {
-  tcr_number <- stringr::str_extract(basename(file_path), "^[0-9]+")
-  tcr_label <- paste0("H", as.integer(tcr_number))
+  file_name <- basename(file_path)
+
+  tcr_id <- match_tcr_id(file_name)
+
+  if (is.na(tcr_id)) {
+    stop("Could not match a TCR identifier in: ", file_name)
+  }
+
+  tcr_key <- tcr_map$TCR[match(tcr_id, tcr_map$tcr_id)]
 
   dat <- readr::read_table(
     file = file_path,
@@ -46,52 +171,31 @@ read_rmsd_file <- function(file_path) {
     dplyr::mutate(
       frame = as.numeric(frame),
       RMSD = as.numeric(RMSD),
-      TCR = tcr_label,
-      source_file = basename(file_path)
+      TCR = tcr_key,
+      source_file = file_name
     )
 }
 
 rmsd_all <- purrr::map_dfr(rmsd_files, read_rmsd_file)
 
 rmsd_all <- rmsd_all %>%
-  dplyr::filter(!is.na(RMSD)) %>%
-  dplyr::filter(frame <= 8000) %>%
+  dplyr::filter(!is.na(RMSD))
+
+if (!is.na(MAX_FRAME)) {
+  rmsd_all <- rmsd_all %>%
+    dplyr::filter(frame <= MAX_FRAME)
+}
+
+rmsd_all <- rmsd_all %>%
   dplyr::mutate(
-    TCR = factor(TCR, levels = paste0("H", 6:16))
+    TCR = factor(TCR, levels = tcr_map$TCR)
   )
 
 head(rmsd_all)
 ```
 
 ```{r plot-rmsd}
-tcr_colors <- c(
-  "H6"  = "#E41A1C",
-  "H7"  = "#377EB8",
-  "H8"  = "#4DAF4A",
-  "H9"  = "#984EA3",
-  "H10" = "#FF7F00",
-  "H11" = "#A65628",
-  "H12" = "#F781BF",
-  "H13" = "#999999",
-  "H14" = "#00BFC4",
-  "H15" = "#B3DE69",
-  "H16" = "#000000"
-)
-
-tcr_labels <- c(
-  "H6"  = "6**",
-  "H7"  = "7",
-  "H8"  = "8",
-  "H9"  = "9**",
-  "H10" = "10",
-  "H11" = "11*",
-  "H12" = "12**",
-  "H13" = "13**",
-  "H14" = "14*",
-  "H15" = "15*",
-  "H16" = "16*"
-)
-
+# tcr_colors and tcr_labels come from the metadata chunk above.
 rmsd_plot <- ggplot(
   rmsd_all,
   aes(x = frame, y = RMSD, color = TCR)
@@ -129,41 +233,43 @@ output_plot
 ```
 
 ```{r plot-rmsd-by-efficacy-group}
-tcr_groups <- tibble::tibble(
-  TCR = paste0("H", 6:16),
-  label = c(
-    "6**", "7", "8", "9**", "10",
-    "11*", "12**", "13**", "14*", "15*", "16*"
+# Groups are derived from tcr_map$efficacy. The file-name suffixes keep the
+# asterisk wording the earlier outputs used, so existing filenames are unchanged.
+efficacy_groups <- tibble::tibble(
+  efficacy  = c("Effective", "Mixed", "Ineffective"),
+  title     = c(
+    "RMSD for Effective TCRs",
+    "RMSD for Intermediate TCRs",
+    "RMSD for Ineffective TCRs"
   ),
-  group = c(
-    "Double asterisk",
-    "No asterisk",
-    "No asterisk",
-    "Double asterisk",
-    "No asterisk",
-    "Single asterisk",
-    "Double asterisk",
-    "Double asterisk",
-    "Single asterisk",
-    "Single asterisk",
-    "Single asterisk"
-  )
+  file_stub = c("double_asterisk", "single_asterisk", "no_asterisk")
 )
 
-plot_rmsd_group <- function(group_name, plot_title) {
-  group_tcrs <- tcr_groups %>%
-    dplyr::filter(group == group_name)
+plot_rmsd_group <- function(efficacy_name, plot_title) {
+  group_tcrs <- tcr_map %>%
+    dplyr::filter(efficacy == efficacy_name)
+
+  if (nrow(group_tcrs) == 0) {
+    return(NULL)
+  }
+
+  group_data <- rmsd_all %>%
+    dplyr::filter(TCR %in% group_tcrs$TCR)
+
+  if (nrow(group_data) == 0) {
+    return(NULL)
+  }
 
   group_colors <- tcr_colors[group_tcrs$TCR]
   group_labels <- setNames(group_tcrs$label, group_tcrs$TCR)
 
-  rmsd_all %>%
-    dplyr::filter(TCR %in% group_tcrs$TCR) %>%
+  group_data %>%
     ggplot(aes(x = frame, y = RMSD, color = TCR)) +
     geom_line(linewidth = 0.6, alpha = 0.9) +
     scale_color_manual(
       values = group_colors,
-      labels = group_labels
+      labels = group_labels,
+      drop = TRUE
     ) +
     labs(
        title = plot_title,
@@ -178,30 +284,56 @@ plot_rmsd_group <- function(group_name, plot_title) {
     )
 }
 
-rmsd_double_star_plot <- plot_rmsd_group(
-  "Double asterisk",
-  "RMSD for Effective TCRs"
-)
+group_plots <- list()
 
-rmsd_single_star_plot <- plot_rmsd_group(
-  "Single asterisk",
-  "RMSD for Intermediate TCRs"
-)
+for (i in seq_len(nrow(efficacy_groups))) {
 
-rmsd_no_star_plot <- plot_rmsd_group(
-  "No asterisk",
-  "RMSD for Ineffective TCRs"
-)
+  efficacy_name <- efficacy_groups$efficacy[i]
 
-rmsd_double_star_plot
-rmsd_single_star_plot
-rmsd_no_star_plot
+  p <- plot_rmsd_group(
+    efficacy_name,
+    efficacy_groups$title[i]
+  )
+
+  if (is.null(p)) {
+    message(
+      "No ", efficacy_name, " TCRs in this dataset - skipping that plot."
+    )
+    next
+  }
+
+  group_plots[[efficacy_name]] <- p
+  print(p)
+}
 ```
 
 
 ```{r save-group-plots}
-ggsave(file.path(input_dir, "./graphs/chains_A_RMSD_double_asterisk_TCRs.png"), rmsd_double_star_plot, width = 10, height = 6, dpi = 300)
-ggsave(file.path(input_dir, "./graphs/chains_A_RMSD_single_asterisk_TCRs.png"), rmsd_single_star_plot, width = 10, height = 6, dpi = 300)
-ggsave(file.path(input_dir, "./graphs/chains_A_RMSD_no_asterisk_TCRs.png"), rmsd_no_star_plot, width = 10, height = 6, dpi = 300)
+dir.create(
+  file.path(input_dir, "graphs"),
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+for (efficacy_name in names(group_plots)) {
+
+  file_stub <- efficacy_groups$file_stub[
+    match(efficacy_name, efficacy_groups$efficacy)
+  ]
+
+  ggsave(
+    file.path(
+      input_dir,
+      "graphs",
+      paste0("chains_A_RMSD_", file_stub, "_TCRs.png")
+    ),
+    group_plots[[efficacy_name]],
+    width = 10,
+    height = 6,
+    dpi = 300
+  )
+}
+
+names(group_plots)
 ```
 
