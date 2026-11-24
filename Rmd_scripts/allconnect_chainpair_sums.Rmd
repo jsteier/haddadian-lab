@@ -45,8 +45,8 @@ the residue labels.
 
 ```{r settings}
 ## ---- paths ---------------------------------------------------------------
-input_dir  <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/correlations/corr_80pct/"                      # searched recursively
-output_dir <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/correlations/corr_80pct/correlation_combined/"
+input_dir  <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/correlations/corr_80pct/"                      # searched recursively
+output_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/correlations/corr_80pct/correlation_combined/"
 
 ## ---- which files count ---------------------------------------------------
 # Group 1 = TCR id, group 2 = trial. Matches "6_1_allconnect.csv",

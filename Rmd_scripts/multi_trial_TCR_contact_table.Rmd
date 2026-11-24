@@ -24,10 +24,10 @@ Edit this chunk for routine runs.
 # =============================================================================
 
 # Directory containing the contact_AB.dat files.
-INPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/"
+INPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/"
 
 # Directory where the threshold-specific CSV files will be written.
-OUTPUT_DIR <- "/Users/julianasteier/Desktop/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/combined_polar_contact_table/"
+OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/combined_polar_contact_table/"
 
 # Optional text between <trial> and contact_AB.dat.
 #

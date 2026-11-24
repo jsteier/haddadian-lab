@@ -1,7 +1,7 @@
 ```{r}
 # this can make contact tables for multiple trials combined or just one trial
-source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
-source("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
+source("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/Color_Helper.R")
+source("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/Contact_Time_Labeled.R")
 library(grid)
 library(gridExtra)
 ```
@@ -14,7 +14,7 @@ trials <- c(3)
 frames <- 6000 #frames of simulation per trial
 ruler_time <- frames * length(trials) * 0.2
 
-CDR_ranges <- read.csv("/Users/julianasteier/Desktop/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv", header = TRUE)
+CDR_ranges <- read.csv("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv", header = TRUE)
 
 for (t in trials){
   s_name <- paste0("suffixes_", t)
@@ -22,7 +22,7 @@ for (t in trials){
   s <- mget(s_name, envir = .GlobalEnv)[[1]]
   
   #LOAD CONTACT OCCUPANCY
-  setwd("/Users/julianasteier/Desktop/TCR_Project/namd_300ns_data/pMHC_corr_contact_new/")
+  setwd("/full/path/to/TCR_Project/namd_300ns_data/pMHC_corr_contact_new/")
   load_data_time("corr_contact_AB.dat", "time", s)
   
 }

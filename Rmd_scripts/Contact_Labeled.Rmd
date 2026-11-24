@@ -609,7 +609,7 @@ plot_contact_hist <- function(tcr, protein, chain1, chain2){
 # #STEP19: replace path with desired folder where you want to save your graphs
 # path <- "REPLACEME"
 # #example: 
-# #path <- "C:/Users/lwuu2/OneDrive/Documents/DMS/TCR/all_TCR_complex/Analysis/new_contact_map/corr_labeled/"
+# #path <- "/full/path/to/TCR/all_TCR_complex/Analysis/new_contact_map/corr_labeled/"
 # 
 # #STEP20: run chunk to save graphs as PNG files
 # for (i in suffixes){
