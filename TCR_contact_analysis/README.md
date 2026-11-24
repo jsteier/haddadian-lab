@@ -131,21 +131,29 @@ ranking of how engaged each residue is, not as an occupancy.
 
 ## Shared helpers
 
-The notebooks in this directory depend on two shared libraries, now kept alongside them:
+The notebooks in this directory depend on two shared libraries, kept alongside them as plain `.R`
+files so that `source()` resolves without configuration:
 
 | File | Provides |
 |------|----------|
-| `Contact_Labeled.Rmd` | `load_data_time`, `shape_data_time`, `plot_contact_hist`, `gen_LUT`, `gen_ruler`, `find_cdr`, `highlight_cdr`, `genLabel`, `load_data`, `shape_new_contact_all` |
-| `Color_Helper.Rmd` | The `peptide_col`, `mhc_A_col` and `mhc_B_col` palettes used to colour residues by chain |
+| `Color_Helper.R` | The `peptide_col`, `mhc_A_col` and `mhc_B_col` palettes used to colour residues by chain |
+| `Contact_Time_Labeled.R` | `load_data_time`, `shape_data_time`, `plot_contact_hist`, `gen_LUT`, `gen_ruler`, `find_cdr`, `highlight_cdr`, `genLabel`, `load_data`, `shape_new_contact_all` |
 
-> **Note:** the notebooks `source()` these as **`.R`** files — `Color_Helper.R` and
-> `Contact_Time_Labeled.R` — while the copies here are `.Rmd`. The filenames also differ
-> (`Contact_Labeled.Rmd` against `Contact_Time_Labeled.R`), so the `source()` calls still resolve
-> to the external `helper_dir` rather than to these files. Export them as `.R` beside the
-> notebooks, or point `helper_dir` at wherever the `.R` versions live.
->
-> `Rmd_scripts/Gen_Tally.Rmd` additionally sources `Tally_Helper.R`, which is not in the
-> repository at all.
+**Source them in this order.** `Contact_Time_Labeled.R` reads `Color_Helper.R`'s palettes at source
+time, not at call time, so loading it first fails with `object 'peptide_col' not found`:
+
+```r
+source("./Color_Helper.R")
+source("./Contact_Time_Labeled.R")
+```
+
+`contact_table.Rmd` takes the directory from its `helper_dir` setting, which defaults to `.`.
+Both resolve when the working directory is `TCR_contact_analysis/`.
+
+> Two notebooks still in `Rmd_scripts/` — `contact_tables.Rmd` and
+> `plot_many_trials_tutorial.Rmd` — source `./Color_Helper.R` relative to their own directory, so
+> they need the path adjusting to `../TCR_contact_analysis/` or their own copy.
+> `Rmd_scripts/Gen_Tally.Rmd` sources `Tally_Helper.R`, which is not in the repository.
 
 ---
 
