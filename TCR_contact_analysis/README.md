@@ -150,9 +150,10 @@ source("./Contact_Time_Labeled.R")
 `contact_table.Rmd` takes the directory from its `helper_dir` setting, which defaults to `.`.
 Both resolve when the working directory is `TCR_contact_analysis/`.
 
-> Two notebooks still in `Rmd_scripts/` — `contact_tables.Rmd` and
-> `plot_many_trials_tutorial.Rmd` — source `./Color_Helper.R` relative to their own directory, so
-> they need the path adjusting to `../TCR_contact_analysis/` or their own copy.
+> `Rmd_scripts/` holds a second, byte-identical copy of both files, because
+> `contact_tables.Rmd` and `plot_many_trials_tutorial.Rmd` source them relative to their own
+> directory. Keep the two copies in step if either library changes.
+>
 > `Rmd_scripts/Gen_Tally.Rmd` sources `Tally_Helper.R`, which is not in the repository.
 
 ---
