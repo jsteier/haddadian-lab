@@ -1,4 +1,4 @@
-# Haddadian Lab — TCR–pMHC Simulation & Analysis Toolkit
+# Haddadian Lab — TCR–pMHC Simulation & Analysis
 
 Molecular dynamics setup and trajectory-analysis tooling for a panel of **CD4<sup>+</sup> T-cell receptor (TCR)–peptide–MHC class II complexes** from a murine model.
 
