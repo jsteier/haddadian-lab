@@ -6,18 +6,6 @@ output: html_notebook
 Builds residue-residue contact-occupancy tables from `*_contact_AB.dat` files, counting
 how many residue pairs exceed a set of contact-time cutoffs, broken down by chain pair.
 
-This replaces five near-identical notebooks, which differed only in configuration:
-
-| Replaced notebook          | Side   | Input                                   |
-|----------------------------|--------|-----------------------------------------|
-| `TCR_contact_table`        | `TCR`  | `heavy_TCR_contact/contact_AB.dat`      |
-| `pMHC_contact_table`       | `pMHC` | `pMHC_saltbr_contact/saltbr_contact_AB.dat` |
-| `contact_tables`           | `TCR`  | `TCR_corr_contact/corr_contact_AB.dat`  |
-| `MCC-TCR_TCR_contact`      | `TCR`  | `MCC_TCRs/.../TCR_heavy_contact/`       |
-| `MCC-TCR_pMHC_contact`     | `pMHC` | `MCC_TCRs/.../pMHC_heavy_contact/`      |
-
-Set the configuration block below and run the notebook; nothing further needs editing.
-
 # Configuration
 
 ```{r config}
@@ -38,15 +26,15 @@ suffixes <- c(6:16)
 trials <- c(3)
 
 # Frames of simulation per trial.
-frames <- 6000
+frames <- 4000
 
 # Input: directory holding <suffix>_<trial>_<input_file> files.
-input_dir  <- "/full/path/to/TCR_Project/namd_300ns_data/heavy_TCR_contact/"
+input_dir  <- "/full/path/to/input_dir"
 input_file <- "contact_AB.dat"
 
 # Output: directory for the CSV tables, and the contact-time cutoffs to write.
-output_dir <- "/full/path/to/TCR_Project/namd_300ns_contact_table/TCR_heavy_contact_table/"
-cutoffs    <- c(40, 50, 60, 70, 75, 80)
+output_dir <- "/full/path/to/output_dir/"
+cutoffs    <- c(40, 50, 60, 70, 80)
 
 # Helper scripts providing load_data_time() and shape_data_time().
 # These ship alongside this notebook, so "." resolves when the working directory
