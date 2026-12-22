@@ -1,5 +1,5 @@
 ---
-title: "Contacts with a Peptide Residue"
+title: "Contacts with a E7 Peptide Residue"
 output:
   html_document:
     toc: true
@@ -9,13 +9,7 @@ output:
 Lists every residue in contact with one chosen peptide residue, per TCR, from the
 `*_contact_AB.dat` files written by the contact scripts in this directory.
 
-This replaces two near-identical notebooks that differed only in which peptide residue they
-targeted and which contact type they read:
 
-| Replaced notebook        | Residue  | Contact type |
-|--------------------------|----------|--------------|
-| `TCR-E-HSD-contacts.Rmd` | E7 HSD   | hydrogen bonds |
-| `TCR-E-LEU-contact.Rmd`  | E7 LEU   | salt bridges |
 
 Set the target residue and the input directory below; everything downstream — output
 directory, table captions, per-TCR headings and CSV filenames — is derived from them.
@@ -30,11 +24,11 @@ library(tidyverse)
 # Target peptide residue.
 target_chain   <- "E"
 target_resid   <- 7
-target_resname <- "HSD"
+target_resname <- "HSD"     #choose between HSD or LEU
 
 # Folder containing the per-TCR contact files, e.g.
 #   6_1_hbond_contact_AB.dat ... 16_1_hbond_contact_AB.dat
-data_dir <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/stable_region/hbond_contact/TCR_hbond_contact/"
+data_dir <- "/full/path/to/data_dir/"
 
 # Which contact files to read. This MUST match the contact type held in data_dir:
 #   hydrogen bonds -> "^[0-9]+_1_hbond_contact_AB\\.dat$"
