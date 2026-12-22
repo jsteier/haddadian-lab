@@ -47,8 +47,8 @@ library(dplyr)
 # PATHS
 # -----------------------------------------------------------------------------
 
-DATA_DIR <- "./DI_COLVARS_trial1_data/cdr-p_dis/"
-OUTPUT_DIR <- "./DI_COLVARS_trial1_data/cdr-p_dis/cdr_peptide_distance_plots"
+DATA_DIR <- "/full/path/to/contact_data/"
+OUTPUT_DIR <- "/full/path/to/output_dir/"
 
 # -----------------------------------------------------------------------------
 # TCR / CDR / EFFICACY DEFINITIONS
