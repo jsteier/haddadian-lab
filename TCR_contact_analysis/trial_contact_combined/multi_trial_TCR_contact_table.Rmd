@@ -19,15 +19,13 @@ One CSV is written for each threshold. No additional CSV files are created.
 Edit this chunk for routine runs.
 
 ```{r configuration}
-# =============================================================================
-# USER CONFIGURATION
-# =============================================================================
+# --------------USER CONFIGURATION-------------------------
 
 # Directory containing the contact_AB.dat files.
-INPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/"
+INPUT_DIR <- "/full/path/to/contact_data/"
 
 # Directory where the threshold-specific CSV files will be written.
-OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/combined_polar_contact_table/"
+OUTPUT_DIR <- "/full/path/to/output_dir/"
 
 # Optional text between <trial> and contact_AB.dat.
 #
