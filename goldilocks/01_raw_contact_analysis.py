@@ -8,20 +8,12 @@ INPUT
 -----
 A directory called:
 
-    TCR_heavy_contact/
+    TCR_<prefix>_contact/
 
-containing exactly:
+containing:
 
     6_1_contact_AB.dat
-    7_1_contact_AB.dat
-    8_1_contact_AB.dat
-    9_1_contact_AB.dat
-    10_1_contact_AB.dat
-    11_1_contact_AB.dat
-    12_1_contact_AB.dat
-    13_1_contact_AB.dat
-    14_1_contact_AB.dat
-    15_1_contact_AB.dat
+    ##_1_contact_AB.dat ...
     16_1_contact_AB.dat
 
 
@@ -44,7 +36,7 @@ Original segment mapping:
 
 WORKFLOW
 --------
-heavy-atom .dat files
+<prefix> .dat files
         ->
 retained_contacts_by_tcr.csv
         ->
@@ -87,15 +79,13 @@ from sklearn.model_selection import LeaveOneOut
 from sklearn.metrics import roc_auc_score, balanced_accuracy_score
 
 
-# =============================================================================
 # PATHS
-# =============================================================================
 
 HERE = Path(__file__).resolve().parent
 
 # Directory containing:
 # 6_1_contact_AB.dat ... 16_1_contact_AB.dat
-CONTACT_DIR = HERE / "TCR_ca_contact"
+CONTACT_DIR = HERE / "TCR_ca_contact"      #prefix: ca hbond heavy ...
 
 # Intermediate table expected by the original analysis
 CONTACTS = HERE / "retained_contacts_by_tcr.csv"
@@ -108,9 +98,7 @@ for d in (RES, FIG):
     d.mkdir(parents=True, exist_ok=True)
 
 
-# =============================================================================
 # TCR LIST
-# =============================================================================
 
 TCR_IDS = list(range(6, 17))
 
@@ -161,9 +149,7 @@ ORD = {
 }
 
 
-# =============================================================================
 # ORIGINAL SEGMENT DEFINITIONS
-# =============================================================================
 
 CHAIN_TO_SEGMENT = {
     "A": "AP1",
@@ -183,9 +169,7 @@ TCRA = "CP1"
 TCRB = "DP1"
 
 
-# =============================================================================
 # ORIGINAL ANALYSIS SETTINGS
-# =============================================================================
 
 RNG = np.random.default_rng(0)
 
@@ -204,9 +188,7 @@ OCC = 0.25
 STABLE = 0.50
 
 
-# =============================================================================
 # CONTACT-FILE PARSER
-# =============================================================================
 
 # Example line:
 #
@@ -289,10 +271,8 @@ def parse_contact_file(path: Path, tcr: int):
             chain1 = chain1.upper()
             chain2 = chain2.upper()
 
-            # ---------------------------------------------------------
             # Case 1:
             # first residue is TCR, second is pMHC
-            # ---------------------------------------------------------
 
             if (
                 chain1 in TCR_CHAINS
@@ -309,12 +289,9 @@ def parse_contact_file(path: Path, tcr: int):
                 partner_resid = int(resid2)
                 partner_resname = resname2
 
-            # ---------------------------------------------------------
             # Case 2:
             # second residue is TCR, first is pMHC
-            #
             # Reorient it into TCR -> pMHC order.
-            # ---------------------------------------------------------
 
             elif (
                 chain2 in TCR_CHAINS
@@ -331,9 +308,7 @@ def parse_contact_file(path: Path, tcr: int):
                 partner_resid = int(resid1)
                 partner_resname = resname1
 
-            # ---------------------------------------------------------
             # Ignore anything that isn't TCR <-> pMHC.
-            # ---------------------------------------------------------
 
             else:
                 continue
@@ -341,9 +316,7 @@ def parse_contact_file(path: Path, tcr: int):
             occupancy = float(occupancy_percent) / 100.0
 
             rows.append({
-                # -----------------------------------------------------
                 # Columns required by the original analysis
-                # -----------------------------------------------------
 
                 "tcr": int(tcr),
 
@@ -362,11 +335,8 @@ def parse_contact_file(path: Path, tcr: int):
                 "occupancy":
                     occupancy,
 
-                # -----------------------------------------------------
                 # Extra audit columns.
-                #
                 # These are NOT used by build_features().
-                # -----------------------------------------------------
 
                 "tcr_chain":
                     tcr_chain,
@@ -399,9 +369,7 @@ def parse_contact_file(path: Path, tcr: int):
     return rows
 
 
-# =============================================================================
 # BUILD retained_contacts_by_tcr.csv
-# =============================================================================
 
 def build_contact_table():
     """
@@ -425,11 +393,8 @@ def build_contact_table():
 
     all_rows = []
 
-    # -----------------------------------------------------------------
     # Explicit filenames.
-    #
     # No filename inference is performed.
-    # -----------------------------------------------------------------
 
     for tcr in TCR_IDS:
 
@@ -469,9 +434,7 @@ def build_contact_table():
 
         all_rows.extend(parsed)
 
-    # -----------------------------------------------------------------
     # Combine all TCRs
-    # -----------------------------------------------------------------
 
     df = pd.DataFrame(all_rows)
 
@@ -490,12 +453,9 @@ def build_contact_table():
         "partner_resid",
     ]
 
-    # -----------------------------------------------------------------
-    # Remove only exact duplicate records.
-    #
+    # Remove only exact duplicate records
     # This protects against accidentally duplicated lines without
-    # changing the scientific contact definition.
-    # -----------------------------------------------------------------
+    # changing the scientific contact definition
 
     before = len(df)
 
@@ -511,11 +471,8 @@ def build_contact_table():
         before - len(df)
     )
 
-    # -----------------------------------------------------------------
     # Check whether one residue pair has conflicting occupancy values.
-    #
     # We stop rather than silently choosing one.
-    # -----------------------------------------------------------------
 
     conflicting = (
         df
@@ -547,9 +504,7 @@ def build_contact_table():
             "the same TCR-pMHC residue pair."
         )
 
-    # -----------------------------------------------------------------
     # Sort deterministically
-    # -----------------------------------------------------------------
 
     df = (
         df
@@ -557,9 +512,7 @@ def build_contact_table():
         .reset_index(drop=True)
     )
 
-    # -----------------------------------------------------------------
     # Save intermediate contact table
-    # -----------------------------------------------------------------
 
     df.to_csv(
         CONTACTS,
@@ -598,9 +551,7 @@ def build_contact_table():
     return df
 
 
-# =============================================================================
 # ORIGINAL FEATURE CONSTRUCTION
-# =============================================================================
 
 def build_features():
 
@@ -641,10 +592,8 @@ def build_features():
             "ord":
                 ORD[int(tcr)],
 
-            # =========================================================
             # Interface size
             # (# persistent residue-residue contacts)
-            # =========================================================
 
             "n_contacts_total":
                 len(ret),
@@ -669,12 +618,9 @@ def build_features():
                     ]
                 ),
 
-            # =========================================================
-            # Contact strength
-            #
+            # Contact strength:
             # Sum of occupancy approximately represents the expected
             # number of persistent contacts present per frame.
-            # =========================================================
 
             "sum_occ_total":
                 ret["occupancy"].sum(),
@@ -682,9 +628,7 @@ def build_features():
             "sum_occ_tcr_pep":
                 pep["occupancy"].sum(),
 
-            # =========================================================
             # Stability / persistence
-            # =========================================================
 
             "mean_occ_detected":
                 det["occupancy"].mean(),
@@ -705,9 +649,7 @@ def build_features():
                     else 0.0
                 ),
 
-            # =========================================================
             # Number of distinct TCR residues engaged
-            # =========================================================
 
             "n_tcr_resid_engaged":
                 (
@@ -738,9 +680,7 @@ def build_features():
     return feat
 
 
-# =============================================================================
 # ORIGINAL BENJAMINI-HOCHBERG CORRECTION
-# =============================================================================
 
 def bh(p):
 
@@ -779,9 +719,7 @@ def bh(p):
     return out
 
 
-# =============================================================================
 # ORIGINAL COHEN'S d
-# =============================================================================
 
 def shared_separation(x, yb):
     """
@@ -831,9 +769,7 @@ def shared_separation(x, yb):
     )
 
 
-# =============================================================================
 # ORIGINAL FEATURE STATISTICS
-# =============================================================================
 
 def analyse(feat):
 
@@ -865,19 +801,14 @@ def analyse(feat):
             .astype(float)
         )
 
-        # -------------------------------------------------------------
         # Binary AUROC
-        # -------------------------------------------------------------
 
         auc = roc_auc_score(
             yb,
             x
         )
 
-        # -------------------------------------------------------------
-        # Mann-Whitney:
-        # effective vs non-effective
-        # -------------------------------------------------------------
+        # Mann-Whitney: effective vs non-effective
 
         _, pmw = mannwhitneyu(
             x[yb == 1],
@@ -885,20 +816,15 @@ def analyse(feat):
             alternative="two-sided"
         )
 
-        # -------------------------------------------------------------
-        # Spearman:
-        # relationship with ordinal efficacy
-        # -------------------------------------------------------------
+        # Spearman: relationship with ordinal efficacy
 
         rho, prho = spearmanr(
             x,
             yo
         )
 
-        # -------------------------------------------------------------
         # Kruskal-Wallis:
         # none vs * vs **
-        # -------------------------------------------------------------
 
         try:
 
@@ -912,9 +838,7 @@ def analyse(feat):
 
             pk = np.nan
 
-        # -------------------------------------------------------------
         # Class means
-        # -------------------------------------------------------------
 
         m0 = x[
             yo == 0
@@ -928,9 +852,7 @@ def analyse(feat):
             yo == 2
         ].mean()
 
-        # -------------------------------------------------------------
         # Original "effective between extremes" descriptor
-        # -------------------------------------------------------------
 
         eff_between = bool(
             min(m0, m1)
@@ -1025,9 +947,7 @@ def analyse(feat):
     return out, cols
 
 
-# =============================================================================
-# ORIGINAL EXPLORATORY LOO LOGISTIC
-# =============================================================================
+# --------------ORIGINAL EXPLORATORY LOO LOGISTIC-----------------------
 
 def logo_loo(feat, feats):
     """
@@ -1170,9 +1090,7 @@ def logo_loo(feat, feats):
     }
 
 
-# =============================================================================
-# ORIGINAL TOP-FEATURE PLOT
-# =============================================================================
+# ---------------ORIGINAL TOP-FEATURE PLOT---------------------------
 
 def plot_top(
     feat,
@@ -1315,9 +1233,7 @@ def plot_top(
     )
 
 
-# =============================================================================
-# MAIN
-# =============================================================================
+# -----------MAIN-----------------------------------
 
 def main():
 
@@ -1325,17 +1241,11 @@ def main():
     print("HEAVY-ATOM CONTACT-FEATURE TEST")
     print("=" * 70)
 
-    # -----------------------------------------------------------------
-    # STEP 1
-    # Adapt the existing .dat files into the original contact-table format
-    # -----------------------------------------------------------------
+    # STEP 1: Adapt the existing .dat files into the original contact-table format
 
     build_contact_table()
 
-    # -----------------------------------------------------------------
-    # STEP 2
-    # Original per-TCR feature construction
-    # -----------------------------------------------------------------
+    # STEP 2: Original per-TCR feature construction
 
     feat = build_features()
 
@@ -1352,10 +1262,7 @@ def main():
         )
     )
 
-    # -----------------------------------------------------------------
-    # STEP 3
-    # Original statistical analysis
-    # -----------------------------------------------------------------
+    # STEP 3: Original statistical analysis
 
     stats, cols = analyse(
         feat
@@ -1389,20 +1296,14 @@ def main():
             f"{r['eff_between_extremes']}"
         )
 
-    # -----------------------------------------------------------------
-    # STEP 4
-    # Original plot
-    # -----------------------------------------------------------------
+    # STEP 4: Original plot
 
     plot_top(
         feat,
         stats
     )
 
-    # -----------------------------------------------------------------
-    # STEP 5
-    # Original exploratory feature-ranking + LOO test
-    # -----------------------------------------------------------------
+    # STEP 5: Original exploratory feature-ranking + LOO test
 
     best1 = [
         stats.iloc[0][
@@ -1448,9 +1349,7 @@ def main():
         f"p={r2['p_value']:.3f}"
     )
 
-    # -----------------------------------------------------------------
     # Save original LOO results
-    # -----------------------------------------------------------------
 
     with open(
         RES / "raw_contact_logo.json",
@@ -1466,41 +1365,19 @@ def main():
             indent=2
         )
 
-    # -----------------------------------------------------------------
     # Final output summary
-    # -----------------------------------------------------------------
 
     print()
     print("=" * 70)
     print("ANALYSIS COMPLETE")
     print("=" * 70)
-
     print()
     print("Saved:")
-
-    print(
-        f"  {CONTACTS}"
-    )
-
-    print(
-        f"  "
-        f"{RES / 'raw_contact_features.csv'}"
-    )
-
-    print(
-        f"  "
-        f"{RES / 'raw_contact_stats.csv'}"
-    )
-
-    print(
-        f"  "
-        f"{FIG / 'raw_contact_top_features.png'}"
-    )
-
-    print(
-        f"  "
-        f"{RES / 'raw_contact_logo.json'}"
-    )
+    print(f"  {CONTACTS}")
+    print(f"  "  f"{RES / 'raw_contact_features.csv'}")
+    print(f"  "  f"{RES / 'raw_contact_stats.csv'}")
+    print(f"  "  f"{FIG / 'raw_contact_top_features.png'}")
+    print(f"  "  f"{RES / 'raw_contact_logo.json'}")
 
 
 if __name__ == "__main__":
