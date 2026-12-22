@@ -13,7 +13,7 @@ library(readr)
 # configuration
 
 # Directory containing the TCR_<trial>_<prefix>_contact folders
-INPUT_ROOT <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2-3_combined/1-2-3_tcr_ca_contact/"
+INPUT_ROOT <- "/full/path/to/contact_data/"
 
 #prefix affects directory name, file name, output file name
 PREFIX <- "ca"
