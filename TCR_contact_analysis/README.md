@@ -23,9 +23,6 @@ These have been adapted to measure contacts in CD4<sup>+</sup> TCR–pMHC system
 > and `fhbondResPair.tcl` defines `fHbondResPair`. All five procedures have distinct names, so the
 > scripts can be sourced into the same VMD session.
 
-All scripts operate on the **top** molecule (`molinfo top`), so load and select the trajectory you
-want before sourcing them.
-
 ---
 
 ## Usage
@@ -41,7 +38,7 @@ This applies no atom filtering of its own; it measures contacts between whatever
 contain. Cα–Cα contacts are obtained by restricting the selections at the call site:
 
 ```tcl
-fResPair "06_1_CA" "(chain C or chain D) and name CA" "(chain A or chain B or chain E) and name CA" 8.0 0 3999
+fResPair "06_1_ca" "(chain C or chain D) and name CA" "(chain A or chain B or chain E) and name CA" 8.0 0 3999
 ```
 
 ### `fHeavyResPair.tcl` — nearest heavy-atom pairs
@@ -169,15 +166,6 @@ with per-TCR tables and a contact-count summary. Set `target_chain`, `target_res
 `target_resname`, `data_dir` and `contact_file_pattern`; the output directory, captions and CSV
 filenames are derived from them.
 
-`trial_contact_combined/` holds three notebooks that combine contacts across trials by different
-methodologies, kept separate for now rather than merged:
-
-| Notebook | Lines |
-|----------|------:|
-| `tcr_contact_trial_combined.Rmd` | 873 |
-| `multi_trial_TCR_contact_table.Rmd` | 581 |
-| `combined_multitrial_tcr_contact.Rmd` | 388 |
-
 `CDR-pep_dis/CDR-peptide_distance.Rmd` plots the centre-of-geometry distances produced by
 `CDR-pep_dis/run_cdr-p_dis.tcl`.
 
@@ -209,29 +197,3 @@ fHeavyResPair "06_3_heavy" "(chain A or chain B)" "chain E" 4.5 500 1499 ;# fram
 
 A negative `startframe` is clamped to 0 and an `endframe` past the end of the trajectory is clamped
 to the last frame; both print a notice.
-
-### Changes from the original script
-
-`fResPair.tcl` and `fhbondResPair.tcl` carried three defects inherited from the upstream script.
-All three are now fixed, and the two files behave the same way as `fsaltbr.tcl`,
-`fHeavyResPair.tcl`, and `fPolarResPair.tcl`.
-
-1. **Procedure name collision.** `fhbondResPair.tcl` previously defined its procedure as
-   `fResPair` — the same name as `fResPair.tcl`, but with an extra `angle` argument. Sourcing both
-   into one VMD session left whichever was sourced last in effect. The hydrogen-bond procedure is
-   now `fHbondResPair`, so all five scripts can be sourced together.
-
-2. **Default end frame ran one frame past the end.** With no explicit `endframe`, both scripts set
-   it to `numframes` instead of `numframes - 1`. Since the frame loop is inclusive, a 4000-frame
-   trajectory was analyzed as frames 0–4000, and the `totframes` denominator used for occupancy
-   percentages became 4001.
-
-3. **An out-of-range `endframe` was not clamped.** Both scripts printed a notice saying the end
-   frame had been corrected, then set `startframe` to 0 and left `endframe` untouched. Passing
-   `10 99999` against a 4000-frame trajectory reported "changing to 4000" but actually ran frames
-   0–99999, with a `totframes` of 100000.
-
-**If you are comparing against previously generated data:** occupancy percentages in
-`_contact_AB.dat` were computed with a denominator one frame too large whenever `endframe` was
-omitted, so old values are understated by a factor of `numframes / (numframes + 1)`. Runs that
-passed an explicit, in-range `endframe` were unaffected by all three defects.
