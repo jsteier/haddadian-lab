@@ -31,15 +31,13 @@ total, but is neither "shared across all" nor "distinct to one trial."
 Edit only this chunk for routine runs.
 
 ```{r configuration}
-# =============================================================================
-# USER CONFIGURATION
-# =============================================================================
+#-------------- USER CONFIGURATION------------------
 
 # Directory containing the *.dat contact files.
-INPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_polar_contact/"
+INPUT_DIR <- "/full/path/to/contact_data/"
 
 # Directory where the threshold-specific CSV files will be written.
-OUTPUT_DIR <- "/full/path/to/TCR_Project/DI_COLVARS_trial1_data/trials_combined/1-2_tcr_ca_contact/polar_contact_combined/"
+OUTPUT_DIR <- "/full/path/to/output_dir/"
 
 # Optional text between <trial> and contact_AB.dat.
 #
@@ -58,7 +56,7 @@ TRIALS <- c(1, 2)
 # Each threshold is analyzed separately.
 THRESHOLDS_PERCENT <- c(40, 50, 60, 70, 80)
 
-# Both 200 ns trials contain 4,000 analyzed frames.
+# reference: 200 ns trials contain 4,000 analyzed frames.
 EXPECTED_FRAMES <- 4000L
 
 # TRUE checks whether the reported occupancy agrees with the exact
