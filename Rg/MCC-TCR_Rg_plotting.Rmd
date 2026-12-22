@@ -13,7 +13,7 @@ library(knitr)
 trial <- 1
 
 # Folder containing your MCC Rg .dat files
-input_dir <- "/full/path/to/TCR_Project/RMSD/MCC_100ns/Rg"
+input_dir <- "/full/path/to/rg_data/"
 
 # Output folder
 output_dir <- file.path(input_dir, "plots")
