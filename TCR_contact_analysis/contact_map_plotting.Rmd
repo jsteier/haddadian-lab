@@ -27,7 +27,7 @@ suffixes <- c(6:16) #TCR H6 only
 trials <- c(3)
 #other option:
 # trials <- c(1,2)
-frames <- 8000 #frames of simulation per trial
+frames <- 4000 #frames of simulation per trial
 ruler_time <- frames * length(trials) * 0.2
 
 plot_contact_hist_preset <- function(tcr_num, chain1, chain2, title, 
@@ -48,7 +48,7 @@ plot_contact_hist_preset <- function(tcr_num, chain1, chain2, title,
 
 
 #STEP1: replace "REPLACEME" w/ absolute path to CDR_ranges.csv
-CDR_ranges <- read.csv("/full/path/to/TCR_Project/com_dat/CDR_ranges.csv", header = TRUE)
+CDR_ranges <- read.csv("/full/path/to/CDR_ranges.csv", header = TRUE)
 
 sapply(trials, function(t){
   s_name <- paste0("suffixes_", t)
@@ -56,11 +56,11 @@ sapply(trials, function(t){
   s <- mget(s_name, envir = .GlobalEnv)[[1]]
   
   #LOAD CONTACT RAW DATA
-  setwd("/full/path/to/TCR_Project/namd_400ns_data/TCR_contact/")
-  load_data("com_contact_all.dat", "new_contact_all", s)
+  setwd("/full/path/to/contact_data/")
+  load_data("contact_all.dat", "new_contact_all", s)
   
   #LOAD CONTACT OCCUPANCY
-  load_data_time("com_contact_AB.dat", "time", s)
+  load_data_time("contact_AB.dat", "time", s)
 }
 )
 
@@ -310,7 +310,7 @@ for (idx in seq_along(suffixes)){
     }
     
     
-    ggsave(paste0("./com_combined/all_cutoffs_trial", paste(trials, collapse = "+"), "/", s, "_", y, ".png"), 
+    ggsave(paste0("./combined/all_cutoffs_trial", paste(trials, collapse = "+"), "/", s, "_", y, ".png"), 
            plot = grob, device = "png", width = 30, height = 15)
     
     print(paste(s, y))
@@ -326,7 +326,7 @@ trials <- c(3)
 #other options:
 # trials <- c(1,2)
 # trials <- c(1)
-frames <- 8000 #frames of simulation per trial
+frames <- 4000 #frames of simulation per trial
 ruler_time <- frames * length(trials) * 0.2
 
 
@@ -349,7 +349,7 @@ plot_contact_hist_preset <- function(tcr_num, chain1, chain2, combined = TRUE) {
 }
 
 #STEP1: replace "REPLACEME" w/ absolute path to CDR_ranges.csv
-CDR_ranges <- read.csv("/full/path/to/Tutorial/Tutorials/plot_many_trials_tutorial/CDR_ranges.csv", header = TRUE)
+CDR_ranges <- read.csv("/full/path/to/CDR_ranges.csv", header = TRUE)
 
 sapply(trials, function(t){
   s_name <- paste0("suffixes_", t)
@@ -357,7 +357,7 @@ sapply(trials, function(t){
   s <- mget(s_name, envir = .GlobalEnv)[[1]]
   
  #LOAD CONTACT RAW DATA
-  setwd("/full/path/to/TCR_Project/namd_400ns_data/TCR_contact/")
+  setwd("/full/path/to/contact_data/")
   load_data("contact_all.dat", "new_contact_all", s)
   
   #LOAD CONTACT OCCUPANCY
@@ -486,7 +486,7 @@ for(x in cutoffs){
     class(grob)
     print(grob)
     
-    ggsave(paste0("/full/path/to/TCR_Project/namd_400ns_contact_table/TCR_contact", 
+    ggsave(paste0("/full/path/to/contact_data/", 
                   paste(trials, collapse = "+"), "/", x, "pct/", 
                   s, "_", "contact_combined", ".png"), 
            plot = grob, device = "png", width = 24, height = 9)
